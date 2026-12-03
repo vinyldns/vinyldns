@@ -96,6 +96,7 @@ class ZoneService(
       _ <- canChangeZone(auth, connectZoneInput.name, connectZoneInput.adminGroupId).toResult
       createdZoneInput = if(connectZoneInput.recurrenceSchedule.isDefined) connectZoneInput.copy(scheduleRequestor = Some(auth.signedInUser.userName)) else connectZoneInput
       zoneToCreate = Zone(createdZoneInput, auth.isTestUser)
+      _ <- connectionKeyNotRedacted(zoneToCreate).toResult
       _ <- connectionValidator.validateZoneConnections(zoneToCreate)
       createZoneChange <- ZoneChangeGenerator.forAdd(zoneToCreate, auth).toResult
       _ <- messageQueue.send(createZoneChange).toResult[Unit]
@@ -124,6 +125,7 @@ class ZoneService(
       else IO.unit.toResult
       updatedZoneInput = if(updateZoneInput.recurrenceSchedule.isDefined) updateZoneInput.copy(scheduleRequestor = Some(auth.signedInUser.userName)) else updateZoneInput
       zoneWithUpdates = Zone(updatedZoneInput, existingZone)
+      _ <- connectionKeyNotRedacted(zoneWithUpdates).toResult
       _ <- noCustomZoneConnectionUpdates(zoneWithUpdates, existingZone).toResult
       _ <- validateZoneConnectionIfChanged(zoneWithUpdates, existingZone)
       updateZoneChange <- ZoneChangeGenerator
