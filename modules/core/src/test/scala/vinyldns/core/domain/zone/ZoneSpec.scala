@@ -20,8 +20,10 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import vinyldns.core.TestZoneData._
 import vinyldns.core.domain.{Encrypted, Encryption}
+import vinyldns.core.domain.zone.generate.GenerateZone
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
+import vinyldns.core.TestMembershipData.okGroup
 
 class ZoneSpec extends AnyWordSpec with Matchers {
 
@@ -101,6 +103,31 @@ class ZoneSpec extends AnyWordSpec with Matchers {
       val result = Zone(input, existing)
 
       result.connection.get.key shouldBe Encrypted("rotated-key")
+    }
+  }
+
+  "Generate Zone" should {
+    "toString should output a generate zone properly" in {
+      val result = generateBindZone.toString
+
+      result should include("id=\"" + generateBindZone.id + "\"")
+      result should include("groupId=\"" + generateBindZone.groupId + "\"")
+      result should include("provider=\"" + generateBindZone.provider + "\"")
+      result should include("zoneName=\"" + generateBindZone.zoneName + "\"")
+      result should include("status=\"" + generateBindZone.status + "\"")
+      result should include("created=\"" + generateBindZone.created + "\"")
+    }
+
+    "build a GenerateZone instance from ZoneGenerationInput with server-owned fields defaulted" in {
+      val result = GenerateZone(inputBindZone)
+
+      result.groupId shouldEqual okGroup.id
+      result.provider shouldEqual "bind"
+      result.zoneName shouldEqual okZone.name
+      result.providerParams shouldEqual bindProviderParams
+      // Server-owned fields are not taken from the input
+      result.response shouldEqual None
+      result.status shouldEqual ZoneStatus.Active
     }
   }
 }
