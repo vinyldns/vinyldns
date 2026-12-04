@@ -119,7 +119,7 @@ The API also requires the `command-execution` repository, supplied by the MySQL 
 vinyldns.mysql.repositories.command-execution {}
 ```
 
-The `V3.33__QueueCommandExecution.sql` database migration creates `queue_command_execution`.
+The `V3.35__QueueCommandExecution.sql` database migration creates `queue_command_execution`.
 This is required even when SQS is the transport. Workers atomically claim a command ID and
 payload digest, renew a one-minute processing lease every twenty seconds, and persist terminal
 completion before acknowledging the queue message. Completed duplicates are acknowledged
