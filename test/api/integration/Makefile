@@ -77,18 +77,18 @@ run: init-network start-pdns
 	docker network create --driver bridge vinyldns_net &> /dev/null || true
 	USE_TTY="" && test -t 1 && USE_TTY="-t"
 	set +e; \
-	docker run -i $${USE_TTY} --rm --network vinyldns_net $(DOCKER_PARAMS) $(IMAGE_NAME) $(ARG_SEPARATOR) $(WITH_ARGS); \
+	docker run -i $${USE_TTY} --rm --network vinyldns_net $(DOCKER_PARAMS) -e VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true $(IMAGE_NAME) $(ARG_SEPARATOR) $(WITH_ARGS); \
 	TEST_EXIT=$$?; \
 	set -e; \
 	$(MAKE) stop-pdns; \
 	exit $$TEST_EXIT
-
+  
 run-bg:
 	@set -euo pipefail
 	docker stop $(IMAGE_NAME) &> /dev/null || true
 	$(MAKE) start-pdns
 	USE_TTY="" && test -t 1 && USE_TTY="-t"
-	docker run -d $${USE_TTY} --name $(IMAGE_NAME) --rm --network vinyldns_net $(DOCKER_PARAMS) -e RUN_SERVICES="deps-only tail-logs" -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME)
+	docker run -d $${USE_TTY} --name $(IMAGE_NAME) --rm --network vinyldns_net $(DOCKER_PARAMS) -e VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true -e RUN_SERVICES="deps-only tail-logs" -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME)
 
 stop-bg:
 	@set -euo pipefail
@@ -100,7 +100,7 @@ run-local:
 	$(MAKE) start-pdns
 	USE_TTY="" && test -t 1 && USE_TTY="-t"
 	set +e; \
-	docker run -i $${USE_TTY} --rm --network vinyldns_net $(DOCKER_PARAMS) -v "$(ROOT_DIR)/../../..:/build" $(IMAGE_NAME) -- $(WITH_ARGS); \
+	docker run -i $${USE_TTY} --rm --network vinyldns_net $(DOCKER_PARAMS) -e VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true -v "$(ROOT_DIR)/../../..:/build" $(IMAGE_NAME) -- $(WITH_ARGS); \
 	TEST_EXIT=$$?; \
 	set -e; \
 	$(MAKE) stop-pdns; \
