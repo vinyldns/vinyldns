@@ -128,7 +128,8 @@ object Boot extends App {
         repositories.batchChangeRepository,
         notifiers,
         backendResolver,
-        vinyldnsConfig.serverConfig.maxZoneSize
+        vinyldnsConfig.serverConfig.maxZoneSize,
+        repositories.commandExecutionRepository
       ).start
     } yield {
       val batchAccessValidations = new AccessValidations(

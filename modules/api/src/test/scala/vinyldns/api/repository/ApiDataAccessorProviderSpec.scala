@@ -27,6 +27,7 @@ import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheReposi
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
 import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataStore, DataStoreConfig, RepositoriesConfig}
+import vinyldns.core.queue.CommandExecutionRepository
 import vinyldns.core.task.TaskRepository
 
 class ApiDataAccessorProviderSpec
@@ -53,7 +54,8 @@ class ApiDataAccessorProviderSpec
       enabled,
       enabled,
       None,
-      enabled
+      generateZone = enabled,
+      commandExecution = enabled
     )
 
     val user = mock[UserRepository]
@@ -88,6 +90,7 @@ class ApiDataAccessorProviderSpec
         None,
         Some(task),
         Some(generateZone),
+        Some(mock[CommandExecutionRepository])
       ) // API doesn't use Task repository
 
       ApiDataAccessorProvider.create(List((enabledConfig, enabledDataStore))) should be(valid)

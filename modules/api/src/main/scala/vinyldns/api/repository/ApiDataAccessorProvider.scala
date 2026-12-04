@@ -26,6 +26,7 @@ import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataAccessorProvider, DataStore, DataStoreConfig}
 import vinyldns.core.repository.DataStoreLoader.getRepoOf
 import vinyldns.core.repository.RepositoryName._
+import vinyldns.core.queue.CommandExecutionRepository
 
 object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
   def repoNames: List[RepositoryName] =
@@ -40,7 +41,8 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       zoneChange,
       zone,
       batchChange,
-      generateZone
+      generateZone,
+      commandExecution
     )
 
   def create(
@@ -57,6 +59,7 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       getRepoOf[ZoneChangeRepository](dataStores, zoneChange),
       getRepoOf[ZoneRepository](dataStores, zone),
       getRepoOf[BatchChangeRepository](dataStores, batchChange),
-      getRepoOf[GenerateZoneRepository](dataStores, generateZone)
+      getRepoOf[GenerateZoneRepository](dataStores, generateZone),
+      getRepoOf[CommandExecutionRepository](dataStores, commandExecution)
     ).mapN(ApiDataAccessor)
 }
