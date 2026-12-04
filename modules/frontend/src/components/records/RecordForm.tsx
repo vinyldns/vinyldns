@@ -308,7 +308,7 @@ export function RecordForm({
         {mode === "edit" &&
           isSharedZone &&
           initialData?.recordSetGroupChange?.requestedOwnerGroupId &&
-          initialData.recordSetGroupChange.requestedOwnerGroupId !== "null" && (
+          initialData.recordSetGroupChange?.requestedOwnerGroupId !== "null" && (
             <div className="col-md-4">
               <label className="form-label fw-semibold small">
                 <i className="bi bi-arrow-left-right me-1 text-primary" />
@@ -322,10 +322,10 @@ export function RecordForm({
                   allGroups.find(
                     (g) =>
                       g.id ===
-                      initialData.recordSetGroupChange!.requestedOwnerGroupId,
+                      initialData.recordSetGroupChange?.requestedOwnerGroupId,
                   )?.name ??
                   initialData.ownerGroupName ??
-                  initialData.recordSetGroupChange.requestedOwnerGroupId
+                  initialData.recordSetGroupChange?.requestedOwnerGroupId
                 }
               />
             </div>
@@ -343,7 +343,7 @@ export function RecordForm({
                 type="text"
                 className="form-control form-control-sm"
                 readOnly
-                value={initialData.recordSetGroupChange.ownershipTransferStatus}
+                value={initialData.recordSetGroupChange?.ownershipTransferStatus}
               />
             </div>
           )}

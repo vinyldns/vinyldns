@@ -434,4 +434,41 @@ describe("<RecordsTable />", () => {
 
     expect(screen.getByText("Inactive")).toBeInTheDocument();
   });
+
+  it("handles records without recordSetGroupChange (from direct API calls)", () => {
+    const rec = record({ ownerGroupId: "grp-owner", ownerGroupName: "Owner Team" });
+    // Explicitly unset recordSetGroupChange to simulate records from direct zone record-set APIs
+    delete rec.recordSetGroupChange;
+    renderWithProviders(
+      <RecordsTable
+        records={[rec]}
+        isSharedZone
+        userGroupIds={["grp-owner"]}
+        onRequestOwnership={vi.fn()}
+      />,
+    );
+
+    // Should render without errors and show the owner group
+    expect(screen.getByText("Owner Team")).toBeInTheDocument();
+    expect(screen.getByText("Owner Group Name")).toBeInTheDocument();
+  });
+
+  it("lets a user request ownership even when recordSetGroupChange is missing", async () => {
+    const onRequestOwnership = vi.fn();
+    const rec = record({ ownerGroupId: "grp-owner" });
+    delete rec.recordSetGroupChange;
+    renderWithProviders(
+      <RecordsTable
+        records={[rec]}
+        isSharedZone
+        userGroupIds={["grp-mine"]}
+        onRequestOwnership={onRequestOwnership}
+      />,
+    );
+
+    const requestButton = screen.getByTitle("Request ownership transfer");
+    await userEvent.click(requestButton);
+
+    expect(onRequestOwnership).toHaveBeenCalledWith(rec);
+  });
 });
