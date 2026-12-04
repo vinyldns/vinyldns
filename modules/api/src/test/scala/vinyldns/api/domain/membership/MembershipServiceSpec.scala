@@ -27,6 +27,7 @@ import org.scalatest.BeforeAndAfterEach
 import vinyldns.api.Interfaces._
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.zone.ZoneRepository
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import cats.effect._
 import scalikejdbc.{ConnectionPool, DB}
 import vinyldns.api.config.ValidEmailConfig
@@ -47,6 +48,7 @@ class MembershipServiceSpec
   private val mockUserRepo = mock[UserRepository]
   private val mockMembershipRepo = mock[MembershipRepository]
   private val mockZoneRepo = mock[ZoneRepository]
+  private val mockGenerateZoneRepo = mock[GenerateZoneRepository]
   private val mockGroupChangeRepo = mock[GroupChangeRepository]
   private val mockRecordSetRepo = mock[RecordSetRepository]
   private val mockValidEmailConfig = ValidEmailConfig(valid_domains = List("test.com","*dummy.com"),2)
@@ -57,6 +59,7 @@ class MembershipServiceSpec
     mockUserRepo,
     mockMembershipRepo,
     mockZoneRepo,
+    mockGenerateZoneRepo,
     mockGroupChangeRepo,
     mockRecordSetRepo,
     mockValidEmailConfig
@@ -66,6 +69,7 @@ class MembershipServiceSpec
     mockUserRepo,
     mockMembershipRepo,
     mockZoneRepo,
+    mockGenerateZoneRepo,
     mockGroupChangeRepo,
     mockRecordSetRepo,
     mockValidEmailConfigNew
@@ -111,15 +115,18 @@ class MembershipServiceSpec
     adminUserIds = existingGroup.adminUserIds ++ updatedInfo.memberIds
   )
 
-  override protected def beforeEach(): Unit =
+  override protected def beforeEach(): Unit = {
     reset(
       mockGroupRepo,
       mockUserRepo,
       mockMembershipRepo,
+      mockGenerateZoneRepo,
       mockGroupChangeRepo,
       mockRecordSetRepo,
       underTest
     )
+    doReturn(IO.pure(List())).when(mockGenerateZoneRepo).getGenerateZonesByAdminGroupId(anyString)
+  }
   // Add connection to run tests
   ConnectionPool.add('default, "jdbc:h2:mem:vinyldns;MODE=MYSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;IGNORECASE=TRUE;INIT=RUNSCRIPT FROM 'classpath:test/ddl.sql'","sa","")
   "MembershipService" should {
@@ -738,8 +745,25 @@ class MembershipServiceSpec
         error shouldBe an[InvalidGroupRequestError]
       }
 
+      "return an error if the group owns a generated zone that was never connected" in {
+        doReturn(IO.pure(Some(okGroup))).when(mockGroupRepo).getGroup(anyString)
+        doReturn(IO.pure(List())).when(mockZoneRepo).getZonesByAdminGroupId(anyString)
+        doReturn(IO.pure(List(generateBindZone)))
+          .when(mockGenerateZoneRepo)
+          .getGenerateZonesByAdminGroupId(okGroup.id)
+        doReturn(IO.pure(None)).when(mockRecordSetRepo).getFirstOwnedRecordByGroup(anyString())
+        doReturn(IO.pure(None)).when(mockZoneRepo).getFirstOwnedZoneAclGroupId(anyString())
+
+        val error = underTest.deleteGroup("ok", okAuth).value.unsafeRunSync().swap.toOption.get
+
+        error shouldBe an[InvalidGroupRequestError]
+        verify(mockGroupRepo, never()).delete(any[Group])
+        verify(mockMembershipRepo, never()).removeMembers(any[DB], anyString, any[Set[String]])
+      }
+
       "return an error if the group is an owner for a record set" in {
         doReturn(IO.pure(Some(okGroup))).when(mockGroupRepo).getGroup(anyString)
+        doReturn(IO.pure(List())).when(mockZoneRepo).getZonesByAdminGroupId(anyString)
         doReturn(IO.pure(Some("somerecordsetid")))
           .when(mockRecordSetRepo)
           .getFirstOwnedRecordByGroup(anyString())
@@ -750,6 +774,8 @@ class MembershipServiceSpec
 
       "return an error if the group has an ACL rule on a zone" in {
         doReturn(IO.pure(Some(okGroup))).when(mockGroupRepo).getGroup(anyString)
+        doReturn(IO.pure(List())).when(mockZoneRepo).getZonesByAdminGroupId(anyString)
+        doReturn(IO.pure(None)).when(mockRecordSetRepo).getFirstOwnedRecordByGroup(anyString())
         doReturn(IO.pure(Some("someId")))
           .when(mockZoneRepo)
           .getFirstOwnedZoneAclGroupId(anyString())
@@ -1269,6 +1295,16 @@ class MembershipServiceSpec
         val error = underTest.isNotZoneAdmin(okGroup).value.unsafeRunSync().swap.toOption.get
         error shouldBe an[InvalidGroupRequestError]
       }
+
+      "return an InvalidGroupRequestError when a group for deletion is admin of a generated zone only" in {
+        doReturn(IO.pure(List())).when(mockZoneRepo).getZonesByAdminGroupId(okGroup.id)
+        doReturn(IO.pure(List(generateBindZone)))
+          .when(mockGenerateZoneRepo)
+          .getGenerateZonesByAdminGroupId(okGroup.id)
+
+        val error = underTest.isNotZoneAdmin(okGroup).value.unsafeRunSync().swap.toOption.get
+        error shouldBe an[InvalidGroupRequestError]
+      }
     }
 
     "isNotRecordOwnerGroup" should {
@@ -1537,6 +1573,35 @@ class MembershipServiceSpec
 
         error shouldBe a[SearchValidationError]
         error.getMessage should include("bare wildcard")
+      }
+
+      "reject consecutive wildcard-only patterns" in {
+        List("**", "***", "*%", " ** ").foreach { pattern =>
+          val resultEither = underTest.searchUsers(pattern, None, 100, okAuth).value.unsafeRunSync()
+
+          val error = resultEither match {
+            case Left(err)    => err
+            case Right(value) => fail(s"Expected error for '$pattern' but got success: $value")
+          }
+
+          error shouldBe a[SearchValidationError]
+          error.getMessage should include("bare wildcard")
+        }
+      }
+
+      "accept consecutive wildcards following a prefix" in {
+        doReturn(IO.pure(List(okUser))).when(mockUserRepo).searchUsersByName("ab**", None, 100)
+        doReturn(IO.pure(Set(okGroup.id))).when(mockMembershipRepo).getGroupsForUser(anyString)
+        doReturn(IO.pure(Set(okGroup))).when(mockGroupRepo).getGroups(any[Set[String]])
+
+        val resultEither = underTest.searchUsers("ab**", None, 100, okAuth).value.unsafeRunSync()
+
+        val results = resultEither match {
+          case Right(value) => value
+          case Left(err)    => fail(s"Expected success but got error: $err")
+        }
+
+        results should have size 1
       }
 
       "accept two-character pattern" in {
