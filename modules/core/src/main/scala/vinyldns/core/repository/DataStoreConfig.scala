@@ -38,6 +38,7 @@ final case class RepositoriesConfig(
     batchChange: Option[Config],
     userChange: Option[Config],
     task: Option[Config],
+    generateZone: Option[Config],
     commandExecution: Option[Config] = None
 ) {
 
@@ -54,6 +55,7 @@ final case class RepositoriesConfig(
     batchChange.map(RepositoryName.batchChange -> _),
     userChange.map(RepositoryName.userChange -> _),
     task.map(RepositoryName.task -> _),
+    generateZone.map(RepositoryName.generateZone -> _),
     commandExecution.map(RepositoryName.commandExecution -> _)
   ).flatten.toMap
 

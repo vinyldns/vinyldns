@@ -22,20 +22,13 @@ import org.scalatestplus.mockito.MockitoSugar
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import vinyldns.core.domain.batch.BatchChangeRepository
-import vinyldns.core.domain.membership.{
-  GroupChangeRepository,
-  GroupRepository,
-  MembershipRepository,
-  UserRepository
-}
-import vinyldns.core.domain.record.{
-  RecordChangeRepository,
-  RecordSetCacheRepository,
-  RecordSetRepository
-}
+import vinyldns.core.domain.membership.{GroupChangeRepository, GroupRepository, MembershipRepository, UserRepository}
+import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataStore, DataStoreConfig, RepositoriesConfig}
 import vinyldns.core.queue.CommandExecutionRepository
+import vinyldns.core.task.TaskRepository
 
 class ApiDataAccessorProviderSpec
     extends AnyWordSpec
@@ -61,6 +54,7 @@ class ApiDataAccessorProviderSpec
       enabled,
       enabled,
       None,
+      generateZone = enabled,
       commandExecution = enabled
     )
 
@@ -75,6 +69,8 @@ class ApiDataAccessorProviderSpec
     val zoneChange = mock[ZoneChangeRepository]
     val zone = mock[ZoneRepository]
     val batchChange = mock[BatchChangeRepository]
+    val task = mock[TaskRepository]
+    val generateZone = mock[GenerateZoneRepository]
 
     "create an accessor if all repos can be pulled from the right datastore" in {
       val enabledConfig =
@@ -92,7 +88,9 @@ class ApiDataAccessorProviderSpec
         Some(zone),
         Some(batchChange),
         None,
-        commandExecutionRepository = Some(mock[CommandExecutionRepository])
+        Some(task),
+        Some(generateZone),
+        Some(mock[CommandExecutionRepository])
       ) // API doesn't use Task repository
 
       ApiDataAccessorProvider.create(List((enabledConfig, enabledDataStore))) should be(valid)
