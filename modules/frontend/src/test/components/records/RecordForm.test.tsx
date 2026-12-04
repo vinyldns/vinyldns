@@ -233,4 +233,93 @@ describe("<RecordForm />", () => {
       expect(screen.getByPlaceholderText("E2U+sip")).toBeInTheDocument();
     });
   });
+
+  describe("ownership transfer fields", () => {
+    it("does not render ownership transfer fields when recordSetGroupChange is missing", () => {
+      const recordWithoutGroupChange = buildRecordSet({
+        name: "test",
+        type: "A",
+        ownerGroupId: "grp-1",
+      });
+      delete recordWithoutGroupChange.recordSetGroupChange;
+
+      setup({
+        mode: "edit",
+        isSharedZone: true,
+        initialData: recordWithoutGroupChange,
+      });
+
+      expect(
+        screen.queryByText("Ownership Transfer Group"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Ownership Transfer Status"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("renders ownership transfer fields when recordSetGroupChange exists", () => {
+      setup({
+        mode: "edit",
+        isSharedZone: true,
+        initialData: buildRecordSet({
+          name: "test",
+          type: "A",
+          ownerGroupId: "grp-1",
+          recordSetGroupChange: {
+            requestedOwnerGroupId: "grp-2",
+            ownershipTransferStatus: "PendingReview",
+          },
+        }),
+      });
+
+      expect(
+        screen.getByText("Ownership Transfer Group"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Ownership Transfer Status"),
+      ).toBeInTheDocument();
+    });
+
+    it("does not render transfer fields for private zones even when recordSetGroupChange exists", () => {
+      setup({
+        mode: "edit",
+        isSharedZone: false,
+        initialData: buildRecordSet({
+          name: "test",
+          type: "A",
+          recordSetGroupChange: {
+            requestedOwnerGroupId: "grp-2",
+            ownershipTransferStatus: "PendingReview",
+          },
+        }),
+      });
+
+      expect(
+        screen.queryByText("Ownership Transfer Group"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Ownership Transfer Status"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("does not render transfer group field when requestedOwnerGroupId is null", () => {
+      setup({
+        mode: "edit",
+        isSharedZone: true,
+        initialData: buildRecordSet({
+          name: "test",
+          type: "A",
+          ownerGroupId: "grp-1",
+          recordSetGroupChange: {
+            requestedOwnerGroupId: undefined,
+            ownershipTransferStatus: "ManuallyApproved",
+          },
+        }),
+      });
+
+      expect(
+        screen.queryByText("Ownership Transfer Group"),
+      ).not.toBeInTheDocument();
+    });
+  });
 });

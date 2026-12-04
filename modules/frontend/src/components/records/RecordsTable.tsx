@@ -217,9 +217,10 @@ function resolveOwnershipCapability(
   if (!record.ownerGroupId) return 'CLAIM';
 
   const isOwner = userGroupIds.includes(record.ownerGroupId);
+  const requestedOwnerGroupId = record.recordSetGroupChange?.requestedOwnerGroupId;
   const isRequestor = Boolean(
-    record.recordSetGroupChange?.requestedOwnerGroupId &&
-    userGroupIds.includes(record.recordSetGroupChange.requestedOwnerGroupId)
+    requestedOwnerGroupId &&
+    userGroupIds.includes(requestedOwnerGroupId)
   );
 
   if (status === 'PendingReview') {
