@@ -16,7 +16,7 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Mock the groups service BEFORE importing the form so the owner-group
@@ -297,5 +297,165 @@ describe("<DnsChangeForm /> render + interaction", () => {
     expect(
       await screen.findByRole("option", { name: "Alpha Team" }),
     ).toBeInTheDocument();
+  });
+
+  async function fillTxtRow(container: HTMLElement, text: string) {
+    const type = container.querySelector<HTMLSelectElement>(
+      "select[name='changes.0.type']",
+    );
+    const name = container.querySelector<HTMLInputElement>(
+      "input[name='changes.0.inputName']",
+    );
+    if (!type || !name) throw new Error("Missing default form row");
+    await userEvent.selectOptions(type, "TXT");
+    await userEvent.type(name, "txt.example.");
+    fireEvent.change(screen.getByRole("textbox", { name: /TXT values/i }), {
+      target: { value: text },
+    });
+  }
+
+  it("expands multiline TXT values only in the confirmed payload and preserves the editable input", async () => {
+    const onSubmit = vi.fn();
+    const { container } = renderForm({ onSubmit });
+    const text = ' "first", \n\n second=value \n';
+    await fillTxtRow(container, text);
+    await userEvent.click(
+      screen.getByRole("button", { name: /Submit Batch/i }),
+    );
+    expect(await screen.findByText("2 DNS changes")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: /Back to Edit/i }),
+    );
+    expect(screen.getByRole("textbox", { name: /TXT values/i })).toHaveValue(
+      text,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /Submit Batch/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Confirm.*Submit/i }),
+    );
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: [
+          {
+            changeType: "Add",
+            inputName: "txt.example.",
+            type: "TXT",
+            ttl: 300,
+            record: { text: '"first",' },
+          },
+          {
+            changeType: "Add",
+            inputName: "txt.example.",
+            type: "TXT",
+            ttl: 300,
+            record: { text: "second=value" },
+          },
+        ],
+      }),
+      true,
+    );
+  });
+
+  it.each([1000, 1001])(
+    "enforces the expanded API-entry limit for %i TXT values",
+    async (count) => {
+      const onSubmit = vi.fn();
+      const { container } = renderForm({ onSubmit });
+      await fillTxtRow(
+        container,
+        Array.from({ length: count }, (_, i) => `value=${i}`).join("\n"),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /Submit Batch/i }),
+      );
+      if (count === 1000) {
+        await userEvent.click(
+          await screen.findByRole("button", { name: /Confirm.*Submit/i }),
+        );
+        expect(onSubmit.mock.calls[0][0].changes).toHaveLength(1000);
+      } else {
+        expect(
+          await screen.findByText(/Cannot submit more than 1000 records/),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: /Confirm.*Submit/i }),
+        ).not.toBeInTheDocument();
+        expect(onSubmit).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("maps errors from every expanded TXT value and subsequent changes back to their form rows", async () => {
+    const onSubmit = vi.fn();
+    const onCancel = vi.fn();
+    const { container, rerender } = renderForm({ onSubmit, onCancel });
+    await fillTxtRow(container, "first\nsecond");
+    await userEvent.click(screen.getByRole("button", { name: /Add Change/i }));
+    const name = container.querySelector<HTMLInputElement>(
+      "input[name='changes.1.inputName']",
+    );
+    const address = container.querySelector<HTMLInputElement>(
+      "input[name='changes.1.record.address']",
+    );
+    if (!name || !address) throw new Error("Missing second form row");
+    await userEvent.type(name, "host.example.");
+    await userEvent.type(address, "1.2.3.4");
+    await userEvent.click(
+      screen.getByRole("button", { name: /Submit Batch/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Confirm.*Submit/i }),
+    );
+    expect(onSubmit.mock.calls[0][0].changes).toHaveLength(4);
+    rerender(
+      <DnsChangeForm
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+        isSubmitting={false}
+        serverRowErrors={[
+          ["First TXT rejected"],
+          ["Second TXT rejected"],
+          ["Address rejected"],
+          ["Reverse rejected"],
+        ]}
+      />,
+    );
+    const rows = container.querySelectorAll<HTMLElement>(
+      '[data-change-row="true"]',
+    );
+    expect(within(rows[0]).getByText("First TXT rejected")).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByText("Second TXT rejected"),
+    ).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Address rejected")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Reverse rejected")).toBeInTheDocument();
+  });
+
+  it("preserves deletion of an entire TXT record set without record data", async () => {
+    const onSubmit = vi.fn();
+    const { container } = renderForm({ onSubmit });
+    await fillTxtRow(container, "");
+    const action = container.querySelector<HTMLSelectElement>(
+      "select[name='changes.0.changeType']",
+    );
+    if (!action) throw new Error("Missing change-type select");
+    await userEvent.selectOptions(action, "DeleteRecordSet");
+    await userEvent.click(
+      screen.getByRole("button", { name: /Submit Batch/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Confirm.*Submit/i }),
+    );
+    expect(onSubmit.mock.calls[0][0].changes).toEqual([
+      expect.objectContaining({
+        changeType: "DeleteRecordSet",
+        type: "TXT",
+        inputName: "txt.example.",
+      }),
+    ]);
+    expect(onSubmit.mock.calls[0][0].changes[0]).not.toHaveProperty("record");
   });
 });

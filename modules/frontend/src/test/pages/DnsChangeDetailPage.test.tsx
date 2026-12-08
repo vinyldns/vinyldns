@@ -16,10 +16,10 @@
 
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
-import type { DnsChange } from "../../types/dnsChange";
+import type { DnsChange, SingleChange } from "../../types/dnsChange";
 
 // Profile context — DetailPage uses it for ownership/review gating. Each test
 // overrides the returned profile through `setProfile()` below.
@@ -115,6 +115,113 @@ function renderAt(id: string = BATCH_ID) {
     { routerEntries: [`/dnschanges/${id}`] },
   );
 }
+
+describe("<DnsChangeDetailPage /> multi-value TXT records", () => {
+  const first: SingleChange = {
+    id: "txt-1",
+    changeType: "Add",
+    inputName: "txt.example.",
+    recordName: "txt",
+    zoneId: "zone-1",
+    zoneName: "example.",
+    type: "TXT",
+    ttl: 300,
+    status: "Complete",
+    record: { text: '"first", value' },
+  };
+  const second: SingleChange = {
+    ...first,
+    id: "txt-2",
+    record: { text: "second=value" },
+  };
+
+  function load(changes: SingleChange[]) {
+    vi.mocked(dnsChangeService.getBatchChange).mockResolvedValue({
+      data: makeBatch({ changes }),
+    } as Awaited<ReturnType<typeof dnsChangeService.getBatchChange>>);
+    return renderAt();
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(["light", "dark"])(
+    "renders one theme-aware bullet-list row in the %s theme",
+    async (theme) => {
+      document.documentElement.setAttribute("data-vds-theme", theme);
+      try {
+        const { container } = load([first, second]);
+        await screen.findByText('"first", value');
+        const rows = container.querySelectorAll("tbody tr");
+        expect(rows).toHaveLength(1);
+        const list = within(rows[0] as HTMLElement).getByRole("list");
+        expect(
+          within(list)
+            .getAllByRole("listitem")
+            .map((item) => item.textContent),
+        ).toEqual(['"first", value', "second=value"]);
+        expect(list).toHaveClass("vds-table-secondary");
+      } finally {
+        document.documentElement.removeAttribute("data-vds-theme");
+      }
+    },
+  );
+
+  it("searches all TXT values, retains the complete group, and exports only matching API entries", async () => {
+    const { container } = load([first, second]);
+    const search = await screen.findByPlaceholderText("Search");
+    await userEvent.type(search, "second=value");
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(screen.getByText('"first", value')).toBeInTheDocument();
+    expect(screen.getByText("second=value")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Export CSV/i }));
+    expect(dnsChangeService.exportToCsv).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: [first, second] }),
+      { rows: [second] },
+    );
+    await userEvent.clear(search);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+
+  it("keeps different zones, names, actions, and record types in separate rows", async () => {
+    const changes = [
+      first,
+      second,
+      { ...second, id: "other-zone", zoneId: "zone-2" },
+      { ...second, id: "other-name", recordName: "other" },
+      { ...second, id: "delete", changeType: "DeleteRecordSet" as const },
+      { ...second, id: "spf", type: "SPF" },
+    ];
+    const { container } = load(changes);
+    await screen.findByText('"first", value');
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(5);
+  });
+
+  it("groups before pagination so a TXT set crossing the original page boundary stays together", async () => {
+    const otherChanges = Array.from({ length: 100 }, (_, index) => ({
+      ...first,
+      id: `address-${index}`,
+      type: "A",
+      recordName: `host-${index}`,
+      record: { address: `192.0.2.${index + 1}` },
+    }));
+    const { container } = load([
+      ...otherChanges.slice(0, 99),
+      first,
+      second,
+      otherChanges[99],
+    ]);
+    await screen.findByText('"first", value');
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(100);
+    expect(screen.getByText("second=value")).toBeInTheDocument();
+    expect(screen.getAllByText("1–100 of 101")).toHaveLength(2);
+    await userEvent.click(screen.getAllByRole("button", { name: "Next" })[0]);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(screen.getByText("192.0.2.100")).toBeInTheDocument();
+    expect(screen.queryByText("second=value")).not.toBeInTheDocument();
+  });
+});
 
 describe("<DnsChangeDetailPage />", () => {
   beforeEach(() => {
@@ -519,11 +626,11 @@ describe("<DnsChangeDetailPage /> Review actions (super/support only)", () => {
     const rejectBtn = screen.getByRole("button", { name: /^Reject$/i });
     await userEvent.click(rejectBtn);
     expect(rejectBatchChange).not.toHaveBeenCalled();
-    
+
     // Rejection requires a comment, so enter one
     const commentInput = screen.getByPlaceholderText("Add comments");
     await userEvent.type(commentInput, "Invalid change");
-    
+
     const confirm = await screen.findByRole("button", {
       name: /Confirm Rejection/i,
     });

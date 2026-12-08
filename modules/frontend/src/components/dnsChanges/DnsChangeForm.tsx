@@ -30,6 +30,7 @@ import type {
 import { groupsService } from "../../services/groupsService";
 import { DiscardChangesModal } from "../modals/DiscardChangesModal";
 import { DuplicateReviewModal } from "../modals/DuplicateReviewModal";
+import { expandTxtChange } from "../../utils/dnsChangeUtils";
 
 /** Union of all possible DNS record data shapes across supported record types. */
 interface RecordData {
@@ -345,9 +346,11 @@ function RecordDataFields({
       );
     case "TXT":
       return (
-        <input
+        <textarea
           className="form-control form-control-sm vds-form-input"
           placeholder="attr=val"
+          aria-label="TXT values (one per line)"
+          rows={3}
           autoComplete="off"
           {...register(`changes.${index}.record.text`, {
             required: req ? "Record data is required" : false,
@@ -870,7 +873,11 @@ export function DnsChangeForm({
     data: CreateDnsChangeRequest;
     allowManualReview: boolean;
     rowCount: number;
+    sourceIndices: number[];
   } | null>(null);
+  const [submittedSourceIndices, setSubmittedSourceIndices] = useState<number[]>(
+    [],
+  );
   const [dupReview, setDupReview] = useState<{
     changes: ChangeFormItem[];
     groups: { signature: string; indices: number[] }[];
@@ -892,7 +899,18 @@ export function DnsChangeForm({
   });
   const groups = groupsData ?? [];
 
-  const effectiveRowErrors = serverRowErrors ?? rowErrors;
+  const effectiveRowErrors =
+    serverRowErrors && submittedSourceIndices.length > 0
+      ? serverRowErrors.reduce<string[][]>((errors, messages, index) => {
+          const sourceIndex = submittedSourceIndices[index];
+          if (sourceIndex !== undefined) {
+            errors[sourceIndex] = [
+              ...new Set([...(errors[sourceIndex] ?? []), ...messages]),
+            ];
+          }
+          return errors;
+        }, [])
+      : (serverRowErrors ?? rowErrors);
   const ownerGroupError = (serverRowErrors ?? [])
     .flat()
     .some((e) => e.includes("owner group ID must be specified for record"));
@@ -978,7 +996,9 @@ export function DnsChangeForm({
   const handleFormSubmit = (data: DnsChangeFormData) => {
     setRowErrors([]);
     const expandedChanges: ChangeFormItem[] = [];
-    for (const entry of data.changes) {
+    const sourceIndices: number[] = [];
+    for (const [sourceIndex, entry] of data.changes.entries()) {
+      const start = expandedChanges.length;
       if (entry.type === "A+PTR" || entry.type === "AAAA+PTR") {
         const baseType = entry.type === "A+PTR" ? "A" : "AAAA";
         expandedChanges.push({ ...entry, type: baseType });
@@ -996,8 +1016,19 @@ export function DnsChangeForm({
           record: { ...r, regexp: r?.regexp ?? "" },
         });
       } else {
-        expandedChanges.push(entry);
+        expandedChanges.push(...expandTxtChange(entry));
       }
+      for (let index = start; index < expandedChanges.length; index++) {
+        sourceIndices.push(sourceIndex);
+      }
+    }
+
+    if (expandedChanges.length > BATCH_CHANGE_LIMIT) {
+      setCsvAlert({
+        type: "danger",
+        message: `Cannot submit more than ${BATCH_CHANGE_LIMIT} records per DNS change after expanding multi-value records.`,
+      });
+      return;
     }
 
     const finalChanges = expandedChanges.map((entry) => {
@@ -1052,12 +1083,14 @@ export function DnsChangeForm({
         changes: finalChanges,
       },
       allowManualReview,
-      rowCount: data.changes.length,
+      rowCount: finalChanges.length,
+      sourceIndices,
     });
   };
 
   const handleConfirmSubmit = () => {
     if (!pendingSubmitData) return;
+    setSubmittedSourceIndices(pendingSubmitData.sourceIndices);
     onSubmit(pendingSubmitData.data, pendingSubmitData.allowManualReview);
     setPendingSubmitData(null);
   };
