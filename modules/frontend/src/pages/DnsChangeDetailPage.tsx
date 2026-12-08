@@ -33,6 +33,11 @@ import { useProfile } from "../contexts/ProfileContext";
 import { useBreadcrumbs } from "../contexts/BreadcrumbContext";
 import { Pagination } from "../components/common/Pagination";
 import type { SingleChange, ValidationError } from "../types/dnsChange";
+import {
+  buildTxtRecordGroups,
+  txtGroupKey,
+  visibleTxtChanges,
+} from "../utils/dnsChangeUtils";
 
 /**
  * Maps a batch change status string from the API to the corresponding VDS
@@ -172,7 +177,13 @@ export function singleChangeRecordText(change: SingleChange): string {
   }
 }
 
-function RecordDataCell({ change }: { change: SingleChange }) {
+function RecordDataCell({
+  change,
+  txtValues,
+}: {
+  change: SingleChange;
+  txtValues?: string[];
+}) {
   const rec = change.record ?? {};
 
   let content: React.ReactNode;
@@ -202,6 +213,18 @@ function RecordDataCell({ change }: { change: SingleChange }) {
       );
       break;
     case "TXT":
+      content = txtValues?.length ? (
+        <ul className="mb-0 ps-3 small vds-table-secondary">
+          {txtValues.map((text, index) => (
+            <li key={index}>{text}</li>
+          ))}
+        </ul>
+      ) : (
+        <span className="vds-table-secondary small">
+          {String(rec.text ?? "—")}
+        </span>
+      );
+      break;
     case "SPF":
       content = (
         <span className="vds-table-secondary small">
@@ -553,6 +576,15 @@ export function DnsChangeDetailPage() {
     });
   }, [searchQuery, change]);
 
+  const txtRecordGroups = useMemo(
+    () => buildTxtRecordGroups(change?.changes ?? []),
+    [change],
+  );
+  const visibleChanges = useMemo(
+    () => visibleTxtChanges(filteredChanges),
+    [filteredChanges],
+  );
+
   // Reset to page 1 whenever the search query changes.
   useEffect(() => {
     setPageNum(1);
@@ -561,13 +593,13 @@ export function DnsChangeDetailPage() {
   const hasActiveSearch = searchQuery.trim().length > 0;
 
   // Client-side pagination over the filtered result set.
-  const totalPages = Math.max(1, Math.ceil(filteredChanges.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(visibleChanges.length / pageSize));
   const nextPageEnabled = pageNum < totalPages;
   const prevPageEnabled = pageNum > 1;
   const pageSizes = ([10, 25, 50, 100] as const).filter(
     (s) => s <= pageSize || nextPageEnabled,
   );
-  const displayedChanges = filteredChanges.slice(
+  const displayedChanges = visibleChanges.slice(
     (pageNum - 1) * pageSize,
     pageNum * pageSize,
   );
@@ -937,8 +969,8 @@ export function DnsChangeDetailPage() {
               prevEnabled={prevPageEnabled}
               nextEnabled={nextPageEnabled}
               rangeLabel={
-                filteredChanges.length > 0
-                  ? `${(pageNum - 1) * pageSize + 1}–${Math.min(pageNum * pageSize, filteredChanges.length)} of ${filteredChanges.length}`
+                visibleChanges.length > 0
+                  ? `${(pageNum - 1) * pageSize + 1}–${Math.min(pageNum * pageSize, visibleChanges.length)} of ${visibleChanges.length}`
                   : undefined
               }
             />
@@ -1048,7 +1080,10 @@ export function DnsChangeDetailPage() {
                       </span>
                     </td>
                     <td className="vds-table-secondary small">
-                      <RecordDataCell change={c} />
+                      <RecordDataCell
+                        change={c}
+                        txtValues={txtRecordGroups.get(txtGroupKey(c))}
+                      />
                     </td>
                     <td
                       className="vds-table-secondary small"
@@ -1093,8 +1128,8 @@ export function DnsChangeDetailPage() {
               prevEnabled={prevPageEnabled}
               nextEnabled={nextPageEnabled}
               rangeLabel={
-                filteredChanges.length > 0
-                  ? `${(pageNum - 1) * pageSize + 1}–${Math.min(pageNum * pageSize, filteredChanges.length)} of ${filteredChanges.length}`
+                visibleChanges.length > 0
+                  ? `${(pageNum - 1) * pageSize + 1}–${Math.min(pageNum * pageSize, visibleChanges.length)} of ${visibleChanges.length}`
                   : undefined
               }
             />
