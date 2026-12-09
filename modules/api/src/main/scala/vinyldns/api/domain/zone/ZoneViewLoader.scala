@@ -62,7 +62,7 @@ case class VinylDNSZoneViewLoader(
   def load: () => IO[ZoneView] =
     () =>
       monitor("vinyldns.loadZoneView") {
-        loadAllPages(startFrom = None, accumulated = List.empty).map { allRecordSets =>
+        loadAllPages(startFrom = None, pages = List.empty, totalSoFar = 0).map { allRecordSets =>
           VinylDNSZoneViewLoader.logger.info(
             s"vinyldns.loadZoneView zoneName=${zone.name}; rsCount=${allRecordSets.size}"
           )
@@ -70,9 +70,11 @@ case class VinylDNSZoneViewLoader(
         }
       }
 
+  // Pages are prepended and flattened once at the end; appending each page would recopy the whole list
   private def loadAllPages(
       startFrom: Option[String],
-      accumulated: List[RecordSet],
+      pages: List[List[RecordSet]],
+      totalSoFar: Int,
       pageNumber: Int = 1
   ): IO[List[RecordSet]] =
     recordSetRepository
@@ -87,14 +89,15 @@ case class VinylDNSZoneViewLoader(
         recordTypeSort = RecordTypeSort.ASC
       )
       .flatMap { result =>
-        val newAccumulated = accumulated ++ result.recordSets
+        val newPages = result.recordSets :: pages
+        val newTotal = totalSoFar + result.recordSets.size
         VinylDNSZoneViewLoader.logger.info(
           s"vinyldns.loadZoneView.page zoneName=${zone.name}; page=$pageNumber; " +
-            s"pageRecords=${result.recordSets.size}; totalSoFar=${newAccumulated.size}"
+            s"pageRecords=${result.recordSets.size}; totalSoFar=$newTotal"
         )
         result.nextId match {
-          case Some(next) => loadAllPages(Some(next), newAccumulated, pageNumber + 1)
-          case None => IO.pure(newAccumulated)
+          case Some(next) => loadAllPages(Some(next), newPages, newTotal, pageNumber + 1)
+          case None => IO.pure(newPages.reverse.flatten)
         }
       }
 }
