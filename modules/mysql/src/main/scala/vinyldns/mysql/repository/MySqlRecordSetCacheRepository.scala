@@ -79,25 +79,27 @@ class MySqlRecordSetCacheRepository
     val completeDeletes = completeChangesByType.getOrElse(RecordSetChangeType.Delete, Seq())
     val pendingChanges = byStatus.getOrElse(RecordSetChangeStatus.Pending, Seq())
 
+    // Built lazily and consumed inside the transaction so only one 1000-row group is
+    // materialized at a time, rather than every expanded row for the whole changeset.
     // Record ids whose data must be removed: explicit deletes, failed-create reversions, and
     // the existing rows for anything being (re)written so updates are delete-then-insert.
-    val deleteParams: Seq[Seq[Any]] =
-      (completeDeletes.map(_.recordSet.id) ++
-        failedCreates.map(_.recordSet.id) ++
-        completeUpdates.map(_.recordSet.id) ++
-        failedUpdatesOrDeletes.flatMap(_.updates.map(_.id))).map(id => Seq[Any](id))
+    def deleteParams: Iterator[Seq[Any]] =
+      (completeDeletes.iterator.map(_.recordSet.id) ++
+        failedCreates.iterator.map(_.recordSet.id) ++
+        completeUpdates.iterator.map(_.recordSet.id) ++
+        failedUpdatesOrDeletes.iterator.flatMap(_.updates.map(_.id))).map(id => Seq[Any](id))
 
     // Rows to insert: creates/pending and updated records use the new record set; failed
     // update/delete reversions restore the previous record set.
-    val insertParams: Seq[Seq[(Symbol, Any)]] =
-      (completeCreates ++ pendingChanges).flatMap { c =>
+    def insertParams: Iterator[Seq[(Symbol, Any)]] =
+      (completeCreates.iterator ++ pendingChanges.iterator).flatMap { c =>
         recordDataRows(c.recordSet.id, c.recordSet.zoneId, toFQDN(c.zone.name, c.recordSet.name),
           c.recordSet.typ, c.recordSet.records)
-      } ++ completeUpdates.flatMap { u =>
+      } ++ completeUpdates.iterator.flatMap { u =>
         recordDataRows(u.recordSet.id, u.recordSet.zoneId, toFQDN(u.zone.name, u.recordSet.name),
           u.recordSet.typ, u.recordSet.records)
-      } ++ failedUpdatesOrDeletes.flatMap { change =>
-        change.updates.toList.flatMap { oldRs =>
+      } ++ failedUpdatesOrDeletes.iterator.flatMap { change =>
+        change.updates.iterator.flatMap { oldRs =>
           recordDataRows(oldRs.id, oldRs.zoneId, toFQDN(change.zone.name, oldRs.name),
             oldRs.typ, oldRs.records)
         }

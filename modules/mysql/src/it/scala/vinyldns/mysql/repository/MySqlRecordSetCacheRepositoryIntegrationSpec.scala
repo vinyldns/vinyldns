@@ -21,7 +21,8 @@ import java.time.Instant
 import org.scalatest._
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
-import scalikejdbc.DB
+import scalikejdbc._
+import cats.effect.IO
 import vinyldns.core.domain.record._
 import vinyldns.core.domain.record.RecordType._
 import vinyldns.core.domain.zone.Zone
@@ -322,6 +323,64 @@ class MySqlRecordSetCacheRepositoryIntegrationSpec
       // 6 seeded - 2 deleted + 2 created = 6; count == 6 proves updates neither dropped
       // rows nor left duplicates (would be 4 or 8 respectively)
       recordSetCacheRepo.getRecordSetDataCount(okZone.id).unsafeRunSync() shouldBe 6
+    }
+    "roll back cache writes when the caller's transaction fails" in {
+      val existing = insert(okZone, 6).map(_.recordSet).sortBy(_.name)
+      val before = existing.map(rs => rs.id -> recordSetCacheRepo.getRecordSetData(rs.id).unsafeRunSync()).toMap
+
+      val deletes = existing
+        .take(2)
+        .map(makePendingTestDeleteChange(_, okZone).copy(status = RecordSetChangeStatus.Complete))
+      val updates = existing
+        .slice(2, 4)
+        .map(rs => makeCompleteTestUpdateChange(rs, rs.copy(name = "renamed-" + rs.name), okZone))
+      val creates = generateInserts(okZone, 2, "rolled-back")
+      val cs = ChangeSet(deletes ++ updates ++ creates)
+
+      val boom = new RuntimeException("force rollback")
+      val result = executeWithinTransaction { db: DB =>
+        for {
+          _ <- recordSetCacheRepo.save(db, cs)
+          _ <- recordSetRepo.apply(db, cs)
+          // the writes must be visible inside the transaction, otherwise this test proves nothing
+          inTx = db.withinTx { implicit s =>
+            sql"SELECT COUNT(*) FROM recordset_data WHERE recordset_id IN (${creates.map(_.recordSet.id)})"
+              .map(_.int(1))
+              .single
+              .apply()
+          }
+          _ = inTx shouldBe Some(2)
+          _ <- IO.raiseError[Unit](boom)
+        } yield ()
+      }.attempt.unsafeRunSync()
+      result shouldBe Left(boom)
+
+      // deleted and updated records keep their original data
+      (deletes.map(_.recordSet.id) ++ updates.map(_.recordSet.id)).foreach { id =>
+        recordSetCacheRepo.getRecordSetData(id).unsafeRunSync() shouldBe before(id)
+      }
+      // creates never landed
+      creates.foreach { c =>
+        recordSetCacheRepo.getRecordSetData(c.recordSet.id).unsafeRunSync() shouldBe None
+      }
+      recordSetCacheRepo.getRecordSetDataCount(okZone.id).unsafeRunSync() shouldBe 6
+    }
+    "not write anything until the returned IO is run" in {
+      val creates = generateInserts(okZone, 2, "deferred")
+      val cs = ChangeSet(creates)
+      def countCreates(db: DB): Option[Int] = db.withinTx { implicit s =>
+        sql"SELECT COUNT(*) FROM recordset_data WHERE recordset_id IN (${creates.map(_.recordSet.id)})"
+          .map(_.int(1))
+          .single
+          .apply()
+      }
+
+      executeWithinTransaction { db: DB =>
+        val pendingSave = recordSetCacheRepo.save(db, cs)
+        // building the IO must not touch the database; earlier versions inserted eagerly here
+        countCreates(db) shouldBe Some(0)
+        pendingSave.map(_ => countCreates(db) shouldBe Some(2))
+      }.unsafeRunSync()
     }
   }
   "list record sets" should {
