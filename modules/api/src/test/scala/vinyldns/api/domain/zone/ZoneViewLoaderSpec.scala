@@ -105,7 +105,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       val underTest = VinylDNSZoneViewLoader(testZone, mockRecordSetRepo, mockRecordSetDataRepo)
@@ -135,7 +136,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       // Second call (startFrom = Some("nextCursor1")) returns page 2 with no nextId
@@ -149,7 +151,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       val underTest = VinylDNSZoneViewLoader(testZone, mockRecordSetRepo, mockRecordSetDataRepo, pageSize = 2)
@@ -168,7 +171,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
         any[Option[Set[RecordType]]],
         any[Option[String]],
         any[NameSort],
-        any[RecordTypeSort]
+        any[RecordTypeSort],
+        any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
       )
     }
 
@@ -186,7 +190,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       val underTest = VinylDNSZoneViewLoader(testZone, mockRecordSetRepo, mockRecordSetDataRepo)
@@ -213,7 +218,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       // Second page fails
@@ -227,7 +233,8 @@ class ZoneViewLoaderSpec extends AnyWordSpec with Matchers with MockitoSugar wit
           any[Option[Set[RecordType]]],
           any[Option[String]],
           any[NameSort],
-          any[RecordTypeSort]
+          any[RecordTypeSort],
+          any[Option[vinyldns.core.domain.auth.AuthPrincipal]]
         )
 
       val underTest = VinylDNSZoneViewLoader(testZone, mockRecordSetRepo, mockRecordSetDataRepo, pageSize = 2)
