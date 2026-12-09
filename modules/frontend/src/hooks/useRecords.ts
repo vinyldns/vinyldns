@@ -196,6 +196,8 @@ export function useRecords() {
     isFetching,
     nameFilter,
     typeFilter,
+    nameSort,
+    ownerGroupFilter,
     search,
     nextPage,
     prevPage,
