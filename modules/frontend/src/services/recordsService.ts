@@ -20,6 +20,17 @@ import type {
   RecordSetListResponse,
   RecordSetChangesResponse,
 } from "../types/record";
+import {
+  buildRecordSearchCsv,
+  buildRecordSearchCsvFilename,
+} from "../utils/recordSearchCsv";
+
+interface RecordSearchExportOptions {
+  nameFilter?: string;
+  typeFilter?: string;
+  nameSort?: string;
+  ownerGroupFilter?: string;
+}
 
 export const recordsService = {
   /**
@@ -119,6 +130,82 @@ export const recordsService = {
     // the dropdown snappy without pulling an unbounded result set.
     const params = { recordNameFilter: term, maxItems: 10 };
     return api.get<RecordSetListResponse>(urlBuilder("/recordsets", params));
+  },
+
+  async exportRecordSearchToCsv({
+    nameFilter = "",
+    typeFilter = "",
+    nameSort = "ASC",
+    ownerGroupFilter = "",
+  }: RecordSearchExportOptions): Promise<number> {
+    const pageSize = 100;
+    const records: RecordSet[] = [];
+    const privateZoneOwners: Record<string, string> = {};
+    const visitedNextIds = new Set<string>();
+    let startFrom: string | undefined;
+
+    do {
+      const response = await recordsService.listRecordSetData(
+        pageSize,
+        startFrom,
+        nameFilter,
+        typeFilter,
+        nameSort,
+        ownerGroupFilter,
+      );
+      const page = response.data.recordSets ?? [];
+      if (page.length === 0) break;
+
+      const unresolvedZoneIds = [
+        ...new Set(
+          page
+            .filter(
+              (record) =>
+                !record.zoneShared &&
+                Boolean(record.zoneId) &&
+                record.zoneId !== "unknown" &&
+                !record.ownerGroupName &&
+                !privateZoneOwners[record.zoneId],
+            )
+            .map((record) => record.zoneId),
+        ),
+      ];
+
+      await Promise.all(
+        unresolvedZoneIds.map(async (zoneId) => {
+          try {
+            const zoneResponse = await api.get<{
+              zone: { adminGroupName?: string };
+            }>(`/zones/${zoneId}/details`);
+            privateZoneOwners[zoneId] =
+              zoneResponse.data.zone.adminGroupName || "Unowned";
+          } catch {
+            privateZoneOwners[zoneId] = "Unowned";
+          }
+        }),
+      );
+
+      records.push(...page);
+      const nextId = response.data.nextId;
+      if (!nextId || visitedNextIds.has(String(nextId))) break;
+      visitedNextIds.add(String(nextId));
+      startFrom = String(nextId);
+    } while (startFrom);
+
+    if (records.length === 0) return 0;
+
+    const csv = buildRecordSearchCsv(records, privateZoneOwners);
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = buildRecordSearchCsvFilename(nameFilter, typeFilter);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    return records.length;
   },
 
   /**

@@ -18,11 +18,17 @@ import React from "react";
 
 interface LoadingSpinnerProps {
   message?: string;
+  overlay?: boolean;
 }
 
-export function LoadingSpinner({ message }: LoadingSpinnerProps) {
+export function LoadingSpinner({ message, overlay = false }: LoadingSpinnerProps) {
   return (
-    <div className="vds-loader-backdrop">
+    <div
+      className={`vds-loader-backdrop${overlay ? " vds-loader-backdrop--overlay" : ""}`}
+      role="status"
+      aria-live="polite"
+      aria-label={message}
+    >
       <div className="vds-loader-ring" />
       <div className="vds-loader-dots">
         <span />

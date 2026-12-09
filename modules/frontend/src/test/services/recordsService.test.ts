@@ -23,7 +23,7 @@
  *  VinylRequestSpec    → getResourcePath, parameters, request construction
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { recordsService } from '../../services/recordsService';
 import api from '../../services/api';
 import { aRecord, buildRecordSet } from '../fixtures/testData';
@@ -198,6 +198,159 @@ describe('recordsService', () => {
       recordsService.getRecordSetChanges('zone-id-1', 100, 'next-page-token');
       const [url] = mockApi.get.mock.calls[0];
       expect(url).toContain('startFrom=next-page-token');
+    });
+  });
+
+  describe('exportRecordSearchToCsv', () => {
+    let clickSpy: { mockRestore: () => void };
+    let csvText: string;
+    let filename: string;
+    let originalBlob: typeof Blob;
+    let originalCreateObjectURL: typeof URL.createObjectURL | undefined;
+    let originalRevokeObjectURL: typeof URL.revokeObjectURL | undefined;
+
+    beforeEach(() => {
+      csvText = "";
+      filename = "";
+      originalCreateObjectURL = URL.createObjectURL;
+      originalRevokeObjectURL = URL.revokeObjectURL;
+      URL.createObjectURL = vi.fn(() => "blob:record-export");
+      URL.revokeObjectURL = vi.fn();
+      clickSpy = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          filename = this.download;
+        });
+      originalBlob = global.Blob;
+      global.Blob = class {
+        constructor(parts: string[]) {
+          csvText = parts.join("");
+        }
+      } as unknown as typeof Blob;
+    });
+
+    afterEach(() => {
+      clickSpy.mockRestore();
+      global.Blob = originalBlob;
+      URL.createObjectURL = originalCreateObjectURL as typeof URL.createObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL as typeof URL.revokeObjectURL;
+      vi.restoreAllMocks();
+    });
+
+    it("exports every result page with committed filters and owner lookups", async () => {
+      const first = buildRecordSet({
+        id: "record-1",
+        zoneId: "private-zone",
+        zoneShared: false,
+        ownerGroupName: undefined,
+      });
+      const second = buildRecordSet({
+        id: "record-2",
+        zoneId: "shared-zone",
+        zoneShared: true,
+        ownerGroupName: "Shared owner",
+      });
+      mockApi.get
+        .mockResolvedValueOnce({
+          data: { recordSets: [first], nextId: "page-2" },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            zone: { adminGroupId: "group-1", adminGroupName: "Private owner" },
+          },
+        })
+        .mockResolvedValueOnce({
+          data: { recordSets: [second], nextId: undefined },
+        });
+
+      const count = await recordsService.exportRecordSearchToCsv({
+        nameFilter: "host*",
+        typeFilter: "A,TXT",
+        nameSort: "DESC",
+        ownerGroupFilter: "group-1",
+      });
+
+      expect(count).toBe(2);
+      const recordCalls = mockApi.get.mock.calls.filter(([url]) =>
+        String(url).startsWith("/recordsets"),
+      );
+      expect(recordCalls).toHaveLength(2);
+      expect(recordCalls[0][0]).toContain("recordNameFilter=host*");
+      expect(recordCalls[0][0]).toContain("recordTypeFilter=A,TXT");
+      expect(recordCalls[0][0]).toContain("nameSort=DESC");
+      expect(recordCalls[0][0]).toContain("recordOwnerGroupFilter=group-1");
+      expect(recordCalls[1][0]).toContain("startFrom=page-2");
+      expect(mockApi.get).toHaveBeenCalledWith(
+        "/zones/private-zone/details",
+      );
+      expect(csvText).toContain('"Private","Private owner"');
+      expect(csvText).toContain('"Shared","Shared owner"');
+      expect(filename).toMatch(
+        /^host-recordset_search-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv$/,
+      );
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops on a repeated pagination cursor", async () => {
+      mockApi.get
+        .mockResolvedValueOnce({
+          data: {
+            recordSets: [
+              buildRecordSet({ id: "record-1", zoneShared: true }),
+            ],
+            nextId: "repeat",
+          },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            recordSets: [
+              buildRecordSet({ id: "record-2", zoneShared: true }),
+            ],
+            nextId: "repeat",
+          },
+        });
+
+      const count = await recordsService.exportRecordSearchToCsv({
+        nameFilter: "host",
+      });
+
+      expect(count).toBe(2);
+      expect(
+        mockApi.get.mock.calls.filter(([url]) =>
+          String(url).startsWith("/recordsets"),
+        ),
+      ).toHaveLength(2);
+    });
+
+    it("does not download when the search has no records", async () => {
+      mockApi.get.mockResolvedValueOnce({
+        data: { recordSets: [], nextId: undefined },
+      });
+
+      await expect(
+        recordsService.exportRecordSearchToCsv({ nameFilter: "missing" }),
+      ).resolves.toBe(0);
+      expect(clickSpy).not.toHaveBeenCalled();
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("uses Unowned when a private-zone details request fails", async () => {
+      const privateRecord = buildRecordSet({
+        zoneId: "inaccessible-zone",
+        zoneShared: false,
+        ownerGroupName: undefined,
+      });
+      mockApi.get
+        .mockResolvedValueOnce({
+          data: { recordSets: [privateRecord], nextId: undefined },
+        })
+        .mockRejectedValueOnce(new Error("forbidden"));
+
+      await recordsService.exportRecordSearchToCsv({
+        nameFilter: "host",
+      });
+
+      expect(csvText).toContain('"Private","Unowned"');
     });
   });
 });

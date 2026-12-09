@@ -33,6 +33,7 @@ vi.mock("../../services/recordsService", () => ({
     createRecordSet: vi.fn(),
     updateRecordSet: vi.fn(),
     deleteRecordSet: vi.fn(),
+    exportRecordSearchToCsv: vi.fn().mockResolvedValue(1),
   },
 }));
 vi.mock("../../services/zonesService", () => ({
@@ -92,6 +93,9 @@ describe("<RecordsPage /> (Global RecordSet Search)", () => {
     (groupsService.getGroups as ReturnType<typeof vi.fn>).mockResolvedValue({
       data: { groups: [] },
     });
+    (
+      recordsService.exportRecordSearchToCsv as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(1);
   });
 
   afterEach(() => {
@@ -126,6 +130,61 @@ describe("<RecordsPage /> (Global RecordSet Search)", () => {
     const input = await screen.findByPlaceholderText(/Search by FQDN/i);
     await userEvent.type(input, "host{Enter}");
     expect(await screen.findByText("host.example.com.")).toBeInTheDocument();
+  });
+
+  it("exports all committed record-search filters from a successful search", async () => {
+    mockRecords([recordRow()]);
+    renderWithProviders(<RecordsPage />);
+    const input = await screen.findByPlaceholderText(/Search by FQDN/i);
+    await userEvent.type(input, "host{Enter}");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Export CSV" }),
+    );
+
+    expect(recordsService.exportRecordSearchToCsv).toHaveBeenCalledWith({
+      nameFilter: "host",
+      typeFilter: "",
+      nameSort: "ASC",
+      ownerGroupFilter: "",
+    });
+  });
+
+  it("hides export until a search has results", async () => {
+    mockRecords([]);
+    renderWithProviders(<RecordsPage />);
+
+    expect(
+      screen.queryByRole("button", { name: "Export CSV" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables export and shows progress until the download completes", async () => {
+    mockRecords([recordRow()]);
+    let finishExport: (count: number) => void = () => {};
+    (
+      recordsService.exportRecordSearchToCsv as ReturnType<typeof vi.fn>
+    ).mockReturnValue(
+      new Promise<number>((resolve) => {
+        finishExport = resolve;
+      }),
+    );
+    renderWithProviders(<RecordsPage />);
+    await userEvent.type(
+      await screen.findByPlaceholderText(/Search by FQDN/i),
+      "host{Enter}",
+    );
+    const exportButton = await screen.findByRole("button", {
+      name: "Export CSV",
+    });
+
+    await userEvent.click(exportButton);
+    expect(exportButton).toBeDisabled();
+    expect(
+      screen.getByText("Preparing CSV export..."),
+    ).toBeInTheDocument();
+
+    finishExport(1);
+    await waitFor(() => expect(exportButton).toBeEnabled());
   });
 });
 
