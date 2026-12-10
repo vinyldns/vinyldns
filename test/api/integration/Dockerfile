@@ -29,13 +29,15 @@ ARG NODE_MAJOR=22
 RUN apt-get update && \
   curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash - && \
   apt-get install -y nodejs && \
-  npm install -g npm@latest && \
   node --version && npm --version && \
   rm -rf /var/lib/apt/lists/*
 
 # Copy the project contents
 COPY . /build/
 WORKDIR /build
+
+# Create log files before startup to avoid tail race.
+RUN mkdir -p /localstack && touch /localstack/localstack.log /opt/vinyldns/vinyldns.log
 
 # Local bind server files
 COPY quickstart/bind9/etc/named.conf.* /etc/bind/
