@@ -35,6 +35,7 @@ import {
 } from "../components/modals/AclRuleModal";
 import { AbandonZoneModal } from "../components/modals/AbandonZoneModal";
 import { AclRulesModal } from "../components/modals/AclRulesModal";
+import { ZoneChangeErrorModal } from "../components/modals/ZoneChangeErrorModal";
 import { RecordSetViewerModal } from "../components/modals/RecordSetViewerModal";
 import { Pagination } from "../components/common/Pagination";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
@@ -168,6 +169,7 @@ export function ZoneDetailPage() {
     rs: RecordSet;
   } | null>(null);
   const [aclModal, setAclModal] = useState<{ rules: AclRule[] } | null>(null);
+  const [zoneChangeError, setZoneChangeError] = useState<string | null>(null);
   const navigate = useNavigate();
   const [zoneFormData, setZoneFormData] = useState<Zone | null>(null);
   const [zoneUpdateMode, setZoneUpdateMode] = useState<"idle" | "confirm">(
@@ -310,6 +312,9 @@ export function ZoneDetailPage() {
       return res.data.zone;
     },
     enabled: Boolean(id),
+    // While a sync is running the API reports the zone as "Syncing"; poll until it returns to Active.
+    refetchInterval: (query) =>
+      query.state.data?.status === "Syncing" ? 5000 : false,
   });
 
   const { data: adminGroupData } = useQuery({
@@ -388,7 +393,12 @@ export function ZoneDetailPage() {
   const syncMutation = useMutation({
     mutationFn: () => zonesService.syncZone(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["zone", id] });
+      // The sync request only queues a zone change (status "Pending"); the zone itself is
+      // "Syncing" until the handler finishes. Show that immediately, like the old portal, and
+      // let the polling in the zone query pick up the final status.
+      queryClient.setQueryData<Zone>(["zone", id], (prev) =>
+        prev ? { ...prev, status: "Syncing" } : prev,
+      );
       void queryClient.invalidateQueries({ queryKey: ["zone-changes", id] });
       setOwnershipAlert({
         type: "success",
@@ -1109,7 +1119,9 @@ export function ZoneDetailPage() {
     }
   }, [zoneData]);
 
-  if (zoneLoading || zoneFetching) return <LoadingSpinner />;
+  // Background polling while syncing must not replace the page with the spinner.
+  if (zoneLoading || (zoneFetching && zoneData?.status !== "Syncing"))
+    return <LoadingSpinner />;
   if (!zoneData)
     return <div className="alert alert-danger m-4">Zone not found.</div>;
 
@@ -2438,10 +2450,9 @@ export function ZoneDetailPage() {
                                 type="button"
                                 className="btn btn-danger btn-sm"
                                 onClick={() =>
-                                  setZoneTabAlert({
-                                    type: "danger",
-                                    msg: c.systemMessage || "Zone synchronization failed",
-                                  })
+                                  setZoneChangeError(
+                                    c.systemMessage || "Zone synchronization failed",
+                                  )
                                 }
                                 style={{ whiteSpace: "nowrap", fontSize: "0.75rem" }}
                               >
@@ -3876,6 +3887,14 @@ export function ZoneDetailPage() {
           isOpen={Boolean(aclModal)}
           rules={aclModal.rules}
           onClose={() => setAclModal(null)}
+        />
+      )}
+      {/* ── Zone Change Error Modal ── */}
+      {zoneChangeError !== null && (
+        <ZoneChangeErrorModal
+          isOpen
+          message={zoneChangeError}
+          onClose={() => setZoneChangeError(null)}
         />
       )}
       {/* ── Record Set Viewer Modal ── */}
