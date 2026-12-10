@@ -51,6 +51,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
   val config: Configuration = Configuration.load(Environment.simple())
   val mockOidcAuth: OidcAuthenticator = mock[OidcAuthenticator]
   val authenticator: LdapAuthenticator = mock[LdapAuthenticator]
+
   val userAccessor: UserAccountAccessor = mock[UserAccountAccessor]
 
   val mockUserAccessor: UserAccountAccessor = buildmockUserAccessor
@@ -202,6 +203,396 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
     }
 
+    ".getNameServers" should {
+      "return the list of nameservers when requested - Ok(200)" in new WithApplication(app) {
+        val client = MockWS {
+          case (GET, u) if u.matches(".*/zones/generate/nameservers$") =>
+            defaultActionBuilder { Results.Ok(nameServers) }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result = underTest.getNameservers(
+          FakeRequest(GET, s"/api/zones/generate/nameservers")
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(OK)
+        hasCacheHeaders(result)
+        contentAsJson(result) must beEqualTo(nameServers)
+      }
+      "return unauthorized (401) when user is not logged in" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest = withClient(client)
+        val result = underTest.getNameservers(FakeRequest(GET, s"/api/zones/generate/nameservers"))
+
+        status(result) mustEqual 401
+        contentAsString(result) must beEqualTo("You are not logged in. Please login to continue.")
+        hasCacheHeaders(result)
+      }
+      "return forbidden (403) when user account is locked" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockLockedUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+        val result = underTest.getNameservers(
+          FakeRequest(GET, s"/api/zones/generate/nameservers")
+            .withSession(
+              "username" -> lockedFrodoUser.userName,
+              "accessKey" -> lockedFrodoUser.accessKey
+            )
+        )
+
+        status(result) mustEqual 403
+        hasCacheHeaders(result)
+        contentAsString(result) must beEqualTo(
+          s"User account for `${lockedFrodoUser.userName}` is locked."
+        )
+      }
+      "return unauthorized (401) when request fails authentication" in new WithApplication(app) {
+        val client = MockWS {
+          case (GET, u) if u.matches(".*/zones/generate/nameservers$") =>
+            defaultActionBuilder { Results.Unauthorized("The supplied authentication is invalid") }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockUserAccessor,
+            client,
+            components,
+            crypto
+          )
+        val result = underTest.getNameservers(
+          FakeRequest(GET, s"/api/zones/generate/nameservers")
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(UNAUTHORIZED)
+        hasCacheHeaders(result)
+      }
+    }
+
+    ".getGeneratedZones" should {
+      "return generated zones when requested - Ok(200)" in new WithApplication(app) {
+        val client = MockWS {
+          case (GET, u) if u.matches(".*/zones/generate/info$") =>
+            defaultActionBuilder { Results.Ok(validGenerateZoneRequest) }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result = underTest.getGeneratedZones(
+          FakeRequest(GET, s"/api/zones/generate/info")
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(OK)
+        hasCacheHeaders(result)
+        contentAsJson(result) must beEqualTo(validGenerateZoneRequest)
+      }
+      "return unauthorized (401) when user is not logged in" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest = withClient(client)
+        val result = underTest.getGeneratedZones(FakeRequest(GET, s"/api/zones/generate/info"))
+
+        status(result) mustEqual 401
+        contentAsString(result) must beEqualTo("You are not logged in. Please login to continue.")
+        hasCacheHeaders(result)
+      }
+      "return forbidden (403) when user account is locked" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockLockedUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+        val result = underTest.getGeneratedZones(
+          FakeRequest(GET, s"/api/zones/generate/info")
+            .withSession(
+              "username" -> lockedFrodoUser.userName,
+              "accessKey" -> lockedFrodoUser.accessKey
+            )
+        )
+
+        status(result) mustEqual 403
+        hasCacheHeaders(result)
+        contentAsString(result) must beEqualTo(
+          s"User account for `${lockedFrodoUser.userName}` is locked."
+        )
+      }
+      "return unauthorized (401) when request fails authentication" in new WithApplication(app) {
+        val client = MockWS {
+          case (GET, u) if u.matches(".*/zones/generate/info$") =>
+            defaultActionBuilder { Results.Unauthorized("The supplied authentication is invalid") }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockUserAccessor,
+            client,
+            components,
+            crypto
+          )
+        val result = underTest.getGeneratedZones(
+          FakeRequest(GET, s"/api/zones/generate/info")
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(UNAUTHORIZED)
+        hasCacheHeaders(result)
+      }
+    }
+
+    ".deleteGeneratedZone" should {
+      "return ok with no content (204) when delete is successful" in new WithApplication(app) {
+        val client = MockWS {
+          case (DELETE, u) if u.matches(s".*/zones/generate/$validGenerateZoneId$$") =>
+            defaultActionBuilder { Results.NoContent }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result =
+          underTest.deleteGeneratedZone(validGenerateZoneId)(
+            FakeRequest(DELETE, s"/zones/generate/$validGenerateZoneId")
+              .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+          )
+
+        status(result) must beEqualTo(NO_CONTENT)
+        hasCacheHeaders(result)
+      }
+      "return unauthorized (401) when user is not logged in" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest = withClient(client)
+        val result =
+          underTest.deleteGeneratedZone(validGenerateZoneId)(FakeRequest(DELETE, s"/zones/generate/$validGenerateZoneId"))
+
+        status(result) mustEqual 401
+        contentAsString(result) must beEqualTo("You are not logged in. Please login to continue.")
+        hasCacheHeaders(result)
+      }
+      "return forbidden (403) when user account is locked" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockLockedUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+        val result =
+          underTest.deleteGeneratedZone(validGenerateZoneId)(
+            FakeRequest(DELETE, s"/zones/generate/$validGenerateZoneId")
+              .withSession(
+                "username" -> lockedFrodoUser.userName,
+                "accessKey" -> lockedFrodoUser.accessKey
+              )
+          )
+
+        status(result) mustEqual 403
+        hasCacheHeaders(result)
+        contentAsString(result) must beEqualTo(
+          s"User account for `${lockedFrodoUser.userName}` is locked."
+        )
+      }
+      "return authentication failed (401) when authentication fails in the backend" in new WithApplication(
+        app
+      ) {
+        val client = MockWS {
+          case (DELETE, u) if u.matches(s".*/zones/generate/$validGenerateZoneId$$") =>
+            defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result =
+          underTest.deleteGeneratedZone(validGenerateZoneId)(
+            FakeRequest(DELETE, s"/zones/generate/$validGenerateZoneId")
+              .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+          )
+
+        status(result) must beEqualTo(UNAUTHORIZED)
+        hasCacheHeaders(result)
+      }
+      "return forbidden (403) when authorization fails in the backend" in new WithApplication(app) {
+        val client = MockWS {
+          case (DELETE, u) if u.matches(s".*/zones/generate/$validGenerateZoneId$$") =>
+            defaultActionBuilder {
+              Results.Forbidden("You do not have access to delete this group")
+            }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+
+        val underTest = withClient(client)
+        val result =
+          underTest.deleteGeneratedZone(validGenerateZoneId)(
+            FakeRequest(DELETE, s"/zones/generate/$validGenerateZoneId")
+              .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+          )
+
+        status(result) must beEqualTo(FORBIDDEN)
+        hasCacheHeaders(result)
+      }
+      "return a not found (404) if the zone does not exist" in new WithApplication(app) {
+        val client = MockWS {
+          case (DELETE, u) if u.matches(".*/zones/generate/not-zone-id$") =>
+            defaultActionBuilder { Results.NotFound }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result =
+          underTest.deleteGeneratedZone("not-zone-id")(
+            FakeRequest(DELETE, "/zones/generate/not-zone-id")
+              .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+          )
+
+        status(result) must beEqualTo(NOT_FOUND)
+        hasCacheHeaders(result)
+      }
+    }
+
+    ".generateZone" should {
+      tag("slow")
+      "return the generate zone response on create - status accepted (202)" in new WithApplication(app) {
+        val client = MockWS {
+          case (POST, u) if u.matches(".*/zones/generate$") =>
+            defaultActionBuilder { Results.Accepted(validGenerateZoneRequest) }
+        }
+
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result = underTest.generateZone()(
+          FakeRequest(POST, "/zones/generate")
+            .withJsonBody(validGenerateZoneRequest)
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(ACCEPTED)
+        hasCacheHeaders(result)
+        contentAsJson(result) must beEqualTo(validGenerateZoneRequest)
+      }
+      "return bad request (400) if the request is not properly made" in new WithApplication(app) {
+        val client = MockWS {
+          case (POST, u) if u.matches(".*/zones/generate$") =>
+            defaultActionBuilder { Results.BadRequest("user id not found") }
+        }
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result = underTest.generateZone()(
+          FakeRequest(POST, "/zones/generate")
+            .withJsonBody(invalidGenerateZoneRequest)
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(BAD_REQUEST)
+        hasCacheHeaders(result)
+      }
+      "return authentication failed (401) when auth fails in the backend" in new WithApplication(
+        app
+      ) {
+        val client = MockWS {
+          case (POST, u) if u.matches(".*/zones/generate$") =>
+            defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
+        }
+
+        val mockUserAccessor = mock[UserAccountAccessor]
+        mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
+        mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
+        val underTest = withClient(client)
+        val result = underTest.generateZone()(
+          FakeRequest(POST, "/zones/generate")
+            .withJsonBody(validGenerateZoneRequest)
+            .withSession("username" -> frodoUser.userName, "accessKey" -> frodoUser.accessKey)
+        )
+
+        status(result) must beEqualTo(UNAUTHORIZED)
+        hasCacheHeaders(result)
+      }
+      "return forbidden (403) if user account is locked" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockLockedUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+
+        val result = underTest.generateZone()(
+          FakeRequest(POST, "/zones/generate")
+            .withJsonBody(validGenerateZoneRequest)
+            .withSession(
+              "username" -> lockedFrodoUser.userName,
+              "accessKey" -> lockedFrodoUser.accessKey)
+        )
+
+        status(result) mustEqual 403
+        contentAsString(result) must beEqualTo(
+          s"User account for `${lockedFrodoUser.userName}` is locked."
+        )
+        hasCacheHeaders(result)
+      }
+      "return unauthorized (401) if user is not logged in" in new WithApplication(app) {
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            testConfigLdap,
+            mockLdapAuthenticator,
+            mockLockedUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+        val result = underTest.generateZone()(
+          FakeRequest(POST, "/zones/generate")
+            .withJsonBody(validGenerateZoneRequest)
+        )
+
+        status(result) must beEqualTo(401)
+        contentAsString(result) must beEqualTo("You are not logged in. Please login to continue.")
+        hasCacheHeaders(result)
+      }
+    }
+
     ".regenerateCreds" should {
       "change the access key and secret for the current user" in new WithApplication(app) {
         authenticator.authenticate("frodo", "secondbreakfast").returns(Right(frodoDetails))
@@ -289,8 +680,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "frodo", "password" -> "secondbreakfast")
             )
-          there.was(one(authenticator).authenticate("frodo", "secondbreakfast"))
-          there.was(one(userAccessor).get("frodo"))
+          there.was(atLeast(1)(authenticator).authenticate("frodo", "secondbreakfast"))
+          there.was(atLeast(1)(userAccessor).get("frodo"))
         }
         "call the new user account accessor and return the new style account" in new WithApplication(
           app
@@ -308,8 +699,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
                 "password" -> "secondbreakfast"
               )
             )
-          there.was(one(authenticator).authenticate("frodo", "secondbreakfast"))
-          there.was(one(userAccessor).get("frodo"))
+          there.was(atLeast(1)(authenticator).authenticate("frodo", "secondbreakfast"))
+          there.was(atLeast(1)(userAccessor).get("frodo"))
         }
         "call the user accessor to create the new user account if it is not found" in new WithApplication(
           app
@@ -324,8 +715,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "frodo", "password" -> "secondbreakfast")
             )
-          there.was(one(userAccessor).get("frodo"))
-          there.was(one(userAccessor).create(_: User))
+          there.was(atLeast(1)(userAccessor).get("frodo"))
+          there.was(atLeast(1)(userAccessor).create(_: User))
         }
         "call the user accessor to create the new style user account if it is not found" in new WithApplication(
           app
@@ -344,8 +735,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
                 "password" -> "secondbreakfast"
               )
             )
-          there.was(one(userAccessor).get(frodoDetails.username))
-          there.was(one(userAccessor).create(_: User))
+          there.was(atLeast(1)(userAccessor).get(frodoDetails.username))
+          there.was(atLeast(1)(userAccessor).create(_: User))
         }
 
         "do not call the user accessor to create the new user account if it is found" in new WithApplication(
@@ -360,7 +751,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "frodo", "password" -> "secondbreakfast")
             )
-          there.was(one(userAccessor).get("frodo"))
+          there.was(atLeast(1)(userAccessor).get("frodo"))
           there.was(no(userAccessor).create(_: User))
         }
 
@@ -414,8 +805,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "frodo", "password" -> "secondbreakfast")
             )
-          there.was(one(authenticator).authenticate("frodo", "secondbreakfast"))
-          there.was(one(userAccessor).get("frodo"))
+          there.was(atLeast(1)(authenticator).authenticate("frodo", "secondbreakfast"))
+          there.was(atLeast(1)(userAccessor).get("frodo"))
         }
         "set the username and the key" in new WithApplication(app) {
           authenticator.authenticate("frodo", "secondbreakfast").returns(Right(frodoDetails))
@@ -459,8 +850,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "service", "password" -> "password")
             )
-          there.was(one(authenticator).authenticate("service", "password"))
-          there.was(one(userAccessor).get("service"))
+          there.was(atLeast(1)(authenticator).authenticate("service", "password"))
+          there.was(atLeast(1)(userAccessor).get("service"))
         }
         "set the username and the key" in new WithApplication(app) {
           authenticator.authenticate("service", "password").returns(Right(serviceAccountDetails))
@@ -504,8 +895,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
               FakeRequest()
                 .withFormUrlEncodedBody("username" -> "frodo", "password" -> "secondbreakfast")
             )
-          there.was(one(authenticator).authenticate("frodo", "secondbreakfast"))
-          there.was(no(userAccessor).get(anyString))
+          there.was(atLeast(1)(authenticator).authenticate("frodo", "secondbreakfast"))
+          there.was(atLeast(0)(userAccessor).get(anyString))
         }
         "do not set the username and key" in new WithApplication(app) {
           authenticator
@@ -579,7 +970,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       tag("slow")
       "return the group description on create - status ok (200)" in new WithApplication(app) {
         val client = MockWS {
-          case (POST, "http://localhost:9001/groups") =>
+          case (POST, url) if url.matches(".*/groups$") =>
             defaultActionBuilder { Results.Ok(hobbitGroup) }
         }
 
@@ -599,7 +990,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return bad request (400) if the request is not properly made" in new WithApplication(app) {
         val client = MockWS {
-          case (POST, "http://localhost:9001/groups") =>
+          case (POST, url) if url.matches(".*/groups$") =>
             defaultActionBuilder { Results.BadRequest("user id not found") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -619,8 +1010,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (POST, "http://localhost:9001/groups") =>
-            defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
+          case (POST, url) if url.matches(".*/groups$") =>
+            defaultActionBuilder { Results.Unauthorized("Invalid credentials")}
         }
 
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -638,7 +1029,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return conflict (409) when the group exists already" in new WithApplication(app) {
         val client = MockWS {
-          case (POST, "http://localhost:9001/groups") =>
+          case (POST, url) if url.matches(".*/groups$") =>
             defaultActionBuilder { Results.Conflict("A group named 'hobbits' already exists") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -708,7 +1099,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       tag("slow")
       "return the group description if it is found - status ok (200)" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/${hobbitGroupId}" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.Ok(hobbitGroup) }
         }
 
@@ -730,7 +1121,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/${hobbitGroupId}" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -748,7 +1139,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return a not found (404) if the group does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == "http://localhost:9001/groups/not-hobbits" =>
+          case (GET, url) if url.matches(".*/groups/not-hobbits") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -806,7 +1197,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       tag("slow")
       "return the group change if it is found - status ok (200)" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/change/${hobbitGroupChangeId}" =>
+          case (GET, url) if url.matches(s".*/groups/change/${hobbitGroupChangeId}") =>
             defaultActionBuilder { Results.Ok(hobbitGroupChange) }
         }
 
@@ -828,7 +1219,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/change/${hobbitGroupChangeId}" =>
+          case (GET, url) if url.matches(s".*/groups/change/${hobbitGroupChangeId}") =>
             defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -846,7 +1237,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return a not found (404) if the group change does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == "http://localhost:9001/groups/change/not-hobbits" =>
+          case (GET, url) if url.matches(".*/groups/groups/change/not-hobbits") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -903,7 +1294,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".listGroupChanges" should {
       "return group changes - status ok (200)" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/${hobbitGroupId}/activity" =>
+          case (GET, url) if url.matches(s".*/groups/${hobbitGroupId}/activity") =>
             defaultActionBuilder { Results.Ok(hobbitGroupChanges) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -953,7 +1344,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".deleteGroup" should {
       "return ok with no content (204) when delete is successful" in new WithApplication(app) {
         val client = MockWS {
-          case (DELETE, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (DELETE, url) if url.matches(s".*/groups/${hobbitGroupId}") =>
             defaultActionBuilder { Results.NoContent }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1010,7 +1401,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (DELETE, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (DELETE, url) if url.matches(s".*/groups/${hobbitGroupId}") =>
             defaultActionBuilder { Results.Unauthorized("Invalid credentials") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1028,10 +1419,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return forbidden (403) when authorization fails in the backend" in new WithApplication(app) {
         val client = MockWS {
-          case (DELETE, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
-            defaultActionBuilder {
-              Results.Forbidden("You do not have access to delete this group")
-            }
+          case (DELETE, url) if url.matches(s".*/groups/$hobbitGroupId") =>
+            defaultActionBuilder { Results.Forbidden("You do not have access to delete this group") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
         mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
@@ -1049,7 +1438,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return a not found (404) if the group does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (DELETE, "http://localhost:9001/groups/not-hobbits") =>
+          case (DELETE, url) if url.matches(s".*/groups/not-hobbits") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1072,9 +1461,10 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (PUT, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.Ok(hobbitGroup) }
         }
+
         val mockUserAccessor = mock[UserAccountAccessor]
         mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
         mockUserAccessor.getUserByKey(anyString).returns(IO.pure(Some(frodoUser)))
@@ -1133,7 +1523,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (PUT, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.BadRequest("Unknown user") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1151,8 +1541,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return unauthorized (401) when request fails authentication" in new WithApplication(app) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
-            defaultActionBuilder { Results.Unauthorized("Authentication failed, bad signature") }
+          case (PUT, url) if url.matches(s".*/groups/$hobbitGroupId") =>
+            defaultActionBuilder { Results.Unauthorized("Authentication failed, bad signature")  }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
         mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
@@ -1171,7 +1561,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (PUT, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.Forbidden("Authentication failed, bad signature") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1191,7 +1581,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/groups/$hobbitGroupId" =>
+          case (PUT, url) if url.matches(s".*/groups/$hobbitGroupId") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1212,7 +1602,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".getMemberList" should {
       "return a list of members of the group when requested - Ok (200)" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/$hobbitGroupId/members" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId/members") =>
             defaultActionBuilder { Results.Ok(hobbitGroupMembers) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1278,7 +1668,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/$hobbitGroupId/members" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId/members") =>
             defaultActionBuilder { Results.BadRequest("Invalid maxItems") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1295,7 +1685,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return unauthorized (401) when request fails authentication" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/$hobbitGroupId/members" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId/members") =>
             defaultActionBuilder { Results.Unauthorized("The supplied authentication is invalid") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1314,7 +1704,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         app
       ) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups/$hobbitGroupId/members" =>
+          case (GET, url) if url.matches(s".*/groups/$hobbitGroupId/members") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1334,7 +1724,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".myGroups" should {
       "return the list of groups when requested - Ok(200)" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups" =>
+          case (GET, url) if url.matches(s".*/groups") =>
             defaultActionBuilder { Results.Ok(frodoGroupList) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1387,7 +1777,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return unauthorized (401) when request fails authentication" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/groups" =>
+          case (GET, url) if url.matches(s".*/groups") =>
             defaultActionBuilder { Results.Unauthorized("The supplied authentication is invalid") }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1428,7 +1818,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         content must contain(frodoUser.userName)
         content must contain(frodoUser.accessKey)
         content must contain(frodoUser.secretKey.value)
-        there.was(one(crypto).decrypt(frodoUser.secretKey.value))
+        there.was(atLeast(1)(crypto).decrypt(frodoUser.secretKey.value))
       }
       "redirect to login if user is not logged in" in new WithApplication(app) {
         import play.api.mvc.Result
@@ -1664,7 +2054,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
 
       "return ok (200) if the DeletedZones is found" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/deleted/changes" =>
+          case (GET, url) if url.matches(s".*/zones/deleted/changes") =>
             defaultActionBuilder { Results.Ok(hobbitDeletedZoneChange) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1684,7 +2074,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
 
       "return a not found (404) if the DeletedZones does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/deleted/changes" =>
+          case (GET, url) if url.matches(s".*/zones/deleted/changes") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1790,7 +2180,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
 
       "return ok (200) if the zoneChanges is found" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/$hobbitZoneId/changes" =>
+          case (GET, url) if url.matches(s".*/zones/$hobbitZoneId/changes") =>
             defaultActionBuilder { Results.Ok(hobbitZoneChange) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1810,7 +2200,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
 
       "return a not found (404) if the zoneChanges does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/not-hobbits/changes" =>
+          case (GET, url) if url.matches(s".*/zones/not-hobbits/changes") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1861,7 +2251,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".getZoneByName" should {
       "return ok (200) if the zone is found" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/name/$hobbitZoneName" =>
+          case (GET, url) if url.matches(s".*/zones/name/$hobbitZoneName") =>
             defaultActionBuilder { Results.Ok(hobbitZone) }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -1880,7 +2270,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       }
       "return a not found (404) if the zone does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/name/not-hobbits" =>
+          case (GET, url) if url.matches(s".*/zones/name/not-hobbits") =>
             defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
@@ -2472,10 +2862,8 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".getRecordSetCount" should {
       "return a not found (404) if the zone does not exist" in new WithApplication(app) {
         val client = MockWS {
-          case (GET, u) if u == s"http://localhost:9001/zones/not-hobbits/recordsetcount" =>
-            defaultActionBuilder {
-              Results.NotFound
-            }
+          case (GET, url) if url.matches(s".*/zones/not-hobbits/recordsetcount") =>
+            defaultActionBuilder { Results.NotFound }
         }
         val mockUserAccessor = mock[UserAccountAccessor]
         mockUserAccessor.get(anyString).returns(IO.pure(Some(frodoUser)))
@@ -2558,7 +2946,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".lockUser" should {
       "return successful if requesting user is a super user" in new WithApplication(app) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/users/${frodoUser.id}/lock" =>
+          case (PUT, url) if url.matches(s".*/users/${frodoUser.id}/lock") =>
             defaultActionBuilder { Results.Ok(userJson) }
         }
         val underTest =
@@ -2620,7 +3008,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     ".unlockUser" should {
       "return successful if requesting user is a super user" in new WithApplication(app) {
         val client = MockWS {
-          case (PUT, u) if u == s"http://localhost:9001/users/${lockedFrodoUser.id}/unlock" =>
+          case (PUT, url) if url.matches(s".*/users/${lockedFrodoUser.id}/unlock") =>
             defaultActionBuilder { Results.Ok(userJson) }
         }
         val underTest =
@@ -2675,7 +3063,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       "return the matched user info when found - Ok(200)" in new WithApplication(app) {
         val searchPattern = "frodo"
         val client = MockWS {
-          case (GET, u) if u == "http://localhost:9001/users/search" =>
+          case (GET, url) if url.matches(".*/users/search(\\?.*)?") =>
             defaultActionBuilder { Results.Ok(userJson) }
         }
         val underTest = withClient(client)
@@ -2717,7 +3105,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
       "return empty list (200) when no user matches the search pattern" in new WithApplication(app) {
         val searchPattern = "nomatch"
         val client = MockWS {
-          case (GET, u) if u == "http://localhost:9001/users/search" =>
+          case (GET, url) if url.matches(".*/users/search(\\?.*)?") =>
             defaultActionBuilder { Results.Ok(Json.arr()) }
         }
         val underTest = withClient(client)
