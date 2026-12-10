@@ -153,7 +153,7 @@ class MembershipService(
         case "Request" => IO(existingGroup.pendingReviewMember(user, description, authPrincipal)).toResult[Group]
         case "Approved" => IO(existingGroup.approvedMember(user, description, authPrincipal)).toResult[Group]
         case "Rejected" => IO(existingGroup.rejectedMember(user, description, authPrincipal)).toResult[Group]
-        case _ => InvalidGroupRequestError("Invalid membership transfer status").asLeft.toResult[Group]
+        case _ => result[Group](InvalidGroupRequestError("Invalid membership transfer status"))
       }
       addedAdmins = newGroup.adminUserIds.diff(existingGroup.adminUserIds)
       addedNonAdmins = newGroup.memberIds.diff(existingGroup.memberIds).diff(addedAdmins) ++
