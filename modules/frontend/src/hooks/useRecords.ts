@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { useState, useCallback } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { recordsService } from '../services/recordsService';
-import { usePaging } from './usePaging';
-import { useAlerts } from '../contexts/AlertContext';
-import type { RecordSet, RecordSetListResponse } from '../types/record';
+import { useState, useCallback } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { recordsService } from "../services/recordsService";
+import { usePaging } from "./usePaging";
+import { useAlerts } from "../contexts/AlertContext";
+import type { RecordSet, RecordSetListResponse } from "../types/record";
 
 // Stable empty-array reference so consumers that use `records` as an effect/memo
 // dependency don't re-run on every render while the query is disabled/loading.
@@ -201,7 +201,8 @@ export function useRecords() {
     prevPage,
     nextPageEnabled,
     prevPageEnabled,
-    getPanelTitle,
+    totalCount: data?.totalCount,
+    getPanelTitle: () => getPanelTitle(data?.totalCount),
     pageSize: paging.maxItems,
     setPageSize: setMaxItems,
     pageSizes,
@@ -219,7 +220,7 @@ function normalizeOwnershipStatus(record: RecordSet): RecordSet {
       ...record,
       recordSetGroupChange: {
         requestedOwnerGroupId: record.ownerGroupId,
-        ownershipTransferStatus: 'AutoApproved',
+        ownershipTransferStatus: "AutoApproved",
       },
     };
   }
@@ -247,29 +248,24 @@ export function useZoneRecords(zoneId: string) {
   const { addAlert } = useAlerts();
   const queryClient = useQueryClient();
 
-  const patchZoneRecordCache = useCallback((updater: (items: RecordSet[]) => RecordSet[]) => {
-    queryClient.setQueriesData<RecordSetListResponse>(
-      { queryKey: ['zone-recordsets', zoneId] },
-      (previous) => {
-        if (!previous) return previous;
-        return {
-          ...previous,
-          recordSets: updater(previous.recordSets ?? []),
-        };
-      }
-    );
-  }, [queryClient, zoneId]);
+  const patchZoneRecordCache = useCallback(
+    (updater: (items: RecordSet[]) => RecordSet[]) => {
+      queryClient.setQueriesData<RecordSetListResponse>(
+        { queryKey: ["zone-recordsets", zoneId] },
+        (previous) => {
+          if (!previous) return previous;
+          return {
+            ...previous,
+            recordSets: updater(previous.recordSets ?? []),
+          };
+        },
+      );
+    },
+    [queryClient, zoneId],
+  );
 
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: [
-      'zone-recordsets',
-      zoneId,
-      nameFilter,
-      typeFilter,
-      nameSort,
-      recordTypeSort,
-      paging.next,
-    ],
+    queryKey: ["zone-recordsets", zoneId, nameFilter, typeFilter, paging.next],
     queryFn: async () => {
       const res = await recordsService.listRecordSetsByZone(
         zoneId,
@@ -302,7 +298,7 @@ export function useZoneRecords(zoneId: string) {
         if (items.some((record) => record.id === created.id)) return items;
         return [created, ...items];
       });
-      addAlert('success', 'Record created successfully');
+      addAlert("success", "Record created successfully");
       refreshZoneRecords();
     },
     onError: (err: unknown) => {
@@ -314,14 +310,21 @@ export function useZoneRecords(zoneId: string) {
   });
 
   const updateRecordMutation = useMutation({
-    mutationFn: ({ recordSetId, record }: { recordSetId: string; record: Partial<RecordSet> }) =>
-      recordsService.updateRecordSet(zoneId, recordSetId, record),
+    mutationFn: ({
+      recordSetId,
+      record,
+    }: {
+      recordSetId: string;
+      record: Partial<RecordSet>;
+    }) => recordsService.updateRecordSet(zoneId, recordSetId, record),
     onSuccess: (response, variables) => {
       const updated = response.data.recordSet;
       patchZoneRecordCache((items) =>
-        items.map((item) => (item.id === variables.recordSetId ? updated : item))
+        items.map((item) =>
+          item.id === variables.recordSetId ? updated : item,
+        ),
       );
-      addAlert('success', 'Record updated successfully');
+      addAlert("success", "Record updated successfully");
       refreshZoneRecords();
     },
     onError: (err: unknown) => {
@@ -336,8 +339,10 @@ export function useZoneRecords(zoneId: string) {
     mutationFn: (recordSetId: string) =>
       recordsService.deleteRecordSet(zoneId, recordSetId),
     onSuccess: (_response, deletedRecordSetId) => {
-      patchZoneRecordCache((items) => items.filter((item) => item.id !== deletedRecordSetId));
-      addAlert('success', 'Record deleted successfully');
+      patchZoneRecordCache((items) =>
+        items.filter((item) => item.id !== deletedRecordSetId),
+      );
+      addAlert("success", "Record deleted successfully");
       refreshZoneRecords();
     },
     onError: (err: unknown) => {

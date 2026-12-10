@@ -778,6 +778,55 @@
   color: #fff;
 }
 
+.vds-records-results-bar {
+  min-height: 50px;
+  margin-bottom: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  box-shadow: 0 2px 12px rgb(13 110 253 / 7%);
+}
+
+.vds-records-results-bar__pagination {
+  min-height: auto !important;
+  margin: 0 !important;
+}
+
+.vds-records-match-summary {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.vds-records-match-summary__page {
+  padding: 0.2rem 0.55rem;
+  color: #2d4a70;
+  background: #edf1f7;
+  border: 1px solid #d4dbe8;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+[data-vds-theme="dark"] .vds-records-results-bar {
+  background: #161618;
+  border-color: #2a2a2c;
+  box-shadow: 0 2px 24px rgb(0 0 0 / 35%);
+}
+
+[data-vds-theme="dark"] .vds-records-match-summary {
+  color: #94a3b8;
+}
+
+[data-vds-theme="dark"] .vds-records-match-summary__page {
+  color: #a0bcdc;
+  background: #1e2d4a;
+  border-color: #333;
+}
+
 [data-vds-theme="dark"] .vds-pagination-btn {
   background: #1a1a1a;
   border-color: #333;
