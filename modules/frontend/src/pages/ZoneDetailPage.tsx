@@ -2080,7 +2080,7 @@ export function ZoneDetailPage() {
                       )
                       .map((c) => (
                         <tr key={c.id}>
-                          <td className="vds-table-secondary small">
+                          <td className="vds-table-secondary small" style={{ width: "140px" }}>
                             {formatDateTimeStack(c.created)}
                           </td>
                           <td className="fw-semibold vds-table-primary">
@@ -2285,14 +2285,16 @@ export function ZoneDetailPage() {
                       Updated <SortArrow dir={zcUpdatedSort} />
                     </th>
                     <th>Change Type</th>
+                    <th>Status</th>
                     <th>Admin Group</th>
                     <th>ACL</th>
+                    <th>Error</th>
                   </tr>
                 </thead>
                 <tbody>
                   {!zcData?.zoneChanges?.length ? (
                     <tr>
-                      <td colSpan={8} className="text-center text-muted py-5">
+                      <td colSpan={10} className="text-center text-muted py-5">
                         <i className="bi bi-journal-text fs-3 d-block mb-2 opacity-25" />
                         No zone changes found.
                       </td>
@@ -2357,7 +2359,7 @@ export function ZoneDetailPage() {
                             {formatDateTimeStack(c.zone.updated)}
                           </td>
                           <td>
-                            <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <div className="vds-zone-change-type-cell">
                               <span
                                 className={`vds-change-badge vds-change-badge--${c.changeType === "AutomatedSync" ? "sync" : c.changeType.toLowerCase()}`}
                               >
@@ -2389,11 +2391,19 @@ export function ZoneDetailPage() {
                               </button>
                             </div>
                           </td>
+                          <td>
+                            <span
+                              className={`vds-zone-status-badge ${changeStatusClass(c.status)}`}
+                            >
+                              {c.status}
+                            </span>
+                          </td>
                           <td className="small">
                             {zcGroupNames[c.zone.adminGroupId] ? (
                               <Link
                                 to={`/groups/${c.zone.adminGroupId}`}
                                 className="vds-table-link"
+                                style={{ wordBreak: "break-word" }}
                               >
                                 {zcGroupNames[c.zone.adminGroupId]}
                               </Link>
@@ -2401,7 +2411,7 @@ export function ZoneDetailPage() {
                               <Link
                                 to={`/groups/${c.zone.adminGroupId}`}
                                 className="vds-table-link vds-table-mono"
-                                style={{ fontSize: "0.75rem" }}
+                                style={{ fontSize: "0.75rem", wordBreak: "break-word" }}
                               >
                                 {c.zone.adminGroupId}
                               </Link>
@@ -2412,13 +2422,30 @@ export function ZoneDetailPage() {
                           <td>
                             {(c.zone.acl?.rules?.length ?? 0) > 0 && (
                               <button
-                                className="btn btn-sm vds-btn-flat px-2 py-0 d-flex align-items-center gap-1 vds-history-btn"
+                                className="btn btn-sm vds-btn-flat px-2 py-0 d-flex align-items-center gap-1 vds-history-btn vds-zone-acl-btn"
                                 onClick={() =>
                                   setAclModal({ rules: c.zone.acl!.rules })
                                 }
                               >
                                 <i className="bi bi-shield-lock" />
                                 ACL Rules
+                              </button>
+                            )}
+                          </td>
+                          <td>
+                            {c.status === "Failed" && c.systemMessage && (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() =>
+                                  setZoneTabAlert({
+                                    type: "danger",
+                                    msg: c.systemMessage || "Zone synchronization failed",
+                                  })
+                                }
+                                style={{ whiteSpace: "nowrap", fontSize: "0.75rem" }}
+                              >
+                                View Error
                               </button>
                             )}
                           </td>
