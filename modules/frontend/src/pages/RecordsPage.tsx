@@ -115,6 +115,8 @@ export function RecordsPage() {
     prevPageEnabled,
     pageSize,
     currentPage,
+    totalCount,
+    getPanelTitle,
   } = useRecords();
 
   // Type and Owner Group filters require an active FQDN search with results.
@@ -1153,19 +1155,38 @@ export function RecordsPage() {
         <LoadingSpinner />
       ) : (
         <>
-          {records.length > 0 && (prevPageEnabled || nextPageEnabled) && (
-            <div className="d-flex align-items-center justify-content-end px-3 pt-2">
-              <Pagination
-                onPrev={prevPage}
-                onNext={nextPage}
-                prevEnabled={prevPageEnabled}
-                nextEnabled={nextPageEnabled}
-                rangeLabel={
-                  records.length > 0
-                    ? `${(currentPage - 1) * pageSize + 1}–${(currentPage - 1) * pageSize + records.length}`
-                    : undefined
-                }
-              />
+          {((nameFilter && totalCount != null) ||
+            (records.length > 0 && (prevPageEnabled || nextPageEnabled))) && (
+            <div className="vds-records-results-bar d-flex align-items-center justify-content-between flex-wrap gap-2">
+              {nameFilter && totalCount != null && (
+                <div
+                  className="vds-records-match-summary d-flex align-items-center flex-wrap gap-2"
+                  data-testid="records-match-summary"
+                >
+                  <span>
+                    {totalCount} {totalCount === 1 ? "match" : "matches"} found
+                  </span>
+                  {getPanelTitle() && (
+                    <span className="vds-records-match-summary__page">
+                      {getPanelTitle()}
+                    </span>
+                  )}
+                </div>
+              )}
+              {records.length > 0 && (prevPageEnabled || nextPageEnabled) && (
+                <Pagination
+                  className="vds-records-results-bar__pagination"
+                  onPrev={prevPage}
+                  onNext={nextPage}
+                  prevEnabled={prevPageEnabled}
+                  nextEnabled={nextPageEnabled}
+                  rangeLabel={
+                    records.length > 0
+                      ? `${(currentPage - 1) * pageSize + 1}–${(currentPage - 1) * pageSize + records.length}`
+                      : undefined
+                  }
+                />
+              )}
             </div>
           )}
           <RecordsSearchTable
