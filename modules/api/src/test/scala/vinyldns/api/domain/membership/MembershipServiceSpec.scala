@@ -1702,21 +1702,21 @@ class MembershipServiceSpec
   }
   "requestGroupMember" should {
     "create a pending group membership request successfully" in {
-      val userId = "testUser"
+      val userId = dummyUser.id
       val description = Some("Please add me to the group")
       val status = "Request"
       val groupId = okGroup.id
-      val newGroup = existingGroup.pendingReviewMember(okUser, description, okAuth)
+      val newGroup = existingGroup.pendingReviewMember(dummyUser, description, dummyAuth)
 
       doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
       doReturn(IO.pure(newGroup)).when(mockGroupRepo).save(any[DB], any[Group])
       doReturn(IO.pure(okGroupChangeUpdate)).when(mockGroupChangeRepo).save(any[DB], any[GroupChange])
       doReturn(IO.pure(Set())).when(mockMembershipRepo).saveMembers(any[DB], anyString, any[Set[String]], isAdmin = anyBoolean)
       doReturn(IO.pure(Set())).when(mockMembershipRepo).removeMembers(any[DB], anyString, any[Set[String]])
       doReturn(IO.unit).when(mockNotifier).notify(any[Notification[_]])
 
-      val result = underTest.requestGroupMember(userId, description, status, groupId, okAuth).value.unsafeRunSync().toOption.get
+      val result = underTest.requestGroupMember(userId, description, status, groupId, dummyAuth).value.unsafeRunSync().toOption.get
 
       result.membershipAccessStatus.map(_.pendingReviewMember.head.userId) shouldBe newGroup.membershipAccessStatus.map(_.pendingReviewMember.head.userId)
       result.membershipAccessStatus.map(_.pendingReviewMember.head.status) shouldBe newGroup.membershipAccessStatus.map(_.pendingReviewMember.head.status)
@@ -1724,17 +1724,19 @@ class MembershipServiceSpec
       result.membershipAccessStatus.map(_.pendingReviewMember.head.submittedBy) shouldBe newGroup.membershipAccessStatus.map(_.pendingReviewMember.head.submittedBy)
       verify(mockGroupRepo).save(any[DB], any[Group])
       verify(mockGroupChangeRepo).save(any[DB], any[GroupChange])
+      verify(mockNotifier).notify(any[Notification[_]])
     }
 
     "approve a group membership request successfully when user is admin" in {
-      val userId = "testUser"
+      val userId = dummyUser.id
       val description = Some("Approving request")
       val status = "Approved"
       val groupId = okGroup.id
-      val newGroup = existingGroup.approvedMember(okUser, description, okAuth)
+      val groupWithPendingRequest = existingGroup.pendingReviewMember(dummyUser, Some("Original request"), dummyAuth)
+      val newGroup = groupWithPendingRequest.approvedMember(dummyUser, description, okAuth)
 
-      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      doReturn(IO.pure(Some(groupWithPendingRequest))).when(mockGroupRepo).getGroup(groupId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
       doReturn(IO.pure(newGroup)).when(mockGroupRepo).save(any[DB], any[Group])
       doReturn(IO.pure(okGroupChangeUpdate)).when(mockGroupChangeRepo).save(any[DB], any[GroupChange])
       doReturn(IO.pure(Set())).when(mockMembershipRepo).saveMembers(any[DB], anyString, any[Set[String]], isAdmin = anyBoolean)
@@ -1752,14 +1754,15 @@ class MembershipServiceSpec
     }
 
     "reject a group membership request successfully when user is admin" in {
-      val userId = "testUser"
+      val userId = dummyUser.id
       val description = Some("Rejecting request")
       val status = "Rejected"
       val groupId = okGroup.id
-      val newGroup = existingGroup.rejectedMember(okUser, description, okAuth)
+      val groupWithPendingRequest = existingGroup.pendingReviewMember(dummyUser, Some("Original request"), dummyAuth)
+      val newGroup = groupWithPendingRequest.rejectedMember(dummyUser, description, okAuth)
 
-      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      doReturn(IO.pure(Some(groupWithPendingRequest))).when(mockGroupRepo).getGroup(groupId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
       doReturn(IO.pure(newGroup)).when(mockGroupRepo).save(any[DB], any[Group])
       doReturn(IO.pure(okGroupChangeUpdate)).when(mockGroupChangeRepo).save(any[DB], any[GroupChange])
       doReturn(IO.pure(Set())).when(mockMembershipRepo).saveMembers(any[DB], anyString, any[Set[String]], isAdmin = anyBoolean)
@@ -1808,13 +1811,14 @@ class MembershipServiceSpec
 
     "return an error when the user is not authorized to approve a request" in {
 
-      val userId = "testUser"
+      val userId = dummyUser.id
       val description = Some("Approving request")
       val status = "Approved"
       val groupId = okGroup.id
 
-      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      val groupWithPendingRequest = existingGroup.pendingReviewMember(dummyUser, None, dummyAuth)
+      doReturn(IO.pure(Some(groupWithPendingRequest))).when(mockGroupRepo).getGroup(groupId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
 
       val error = underTest.requestGroupMember(userId, description, status, groupId, dummyAuth).value.unsafeRunSync().swap.toOption.get
 
@@ -1824,13 +1828,14 @@ class MembershipServiceSpec
     }
 
     "return an error when the user is not authorized to reject a request" in {
-      val userId = "testUser"
+      val userId = dummyUser.id
       val description = Some("Rejecting request")
       val status = "Rejected"
       val groupId = okGroup.id
 
-      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      val groupWithPendingRequest = existingGroup.pendingReviewMember(dummyUser, None, dummyAuth)
+      doReturn(IO.pure(Some(groupWithPendingRequest))).when(mockGroupRepo).getGroup(groupId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
 
       val error = underTest.requestGroupMember(userId, description, status, groupId, dummyAuth).value.unsafeRunSync().swap.toOption.get
 
@@ -1863,6 +1868,7 @@ class MembershipServiceSpec
       val groupId = "nonExistentGroup"
 
       doReturn(IO.pure(None)).when(mockGroupRepo).getGroup(groupId)
+      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
 
       val error = underTest.requestGroupMember(userId, description, status, groupId, okAuth).value.unsafeRunSync().swap.toOption.get
 
@@ -1877,7 +1883,6 @@ class MembershipServiceSpec
       val status = "Request"
       val groupId = "testGroup"
 
-      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
       doReturn(IO.pure(None)).when(mockUserRepo).getUserByIdOrName(userId)
 
       val error = underTest.requestGroupMember(userId, description, status, groupId, okAuth).value.unsafeRunSync().swap.toOption.get
@@ -1888,13 +1893,13 @@ class MembershipServiceSpec
     }
 
     "return an error when the user already has a pending membership request" in {
-      val userId = "pendingUser"
+      val userId = dummyUser.userName
       val description = Some("Please add me to the group")
       val status = "Request"
       val groupId = "testGroup"
 
       val pendingMemberAccess = MembershipAccess(
-        userId = userId,
+        userId = dummyUser.id,
         submittedBy = "anotherUser",
         status = "PendingReview",
         description = Some("Previous request")
@@ -1909,14 +1914,34 @@ class MembershipServiceSpec
       )
 
       doReturn(IO.pure(Some(groupWithPendingRequest))).when(mockGroupRepo).getGroup(groupId)
-      doReturn(IO.pure(Some(okUser))).when(mockUserRepo).getUserByIdOrName(userId)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(userId)
 
-      val result = underTest.requestGroupMember(userId, description, status, groupId, okAuth).value.unsafeRunSync()
+      val result = underTest.requestGroupMember(userId, description, status, groupId, dummyAuth).value.unsafeRunSync()
 
       result should be(left)
       val error = result.swap.toOption.get
       error shouldBe a[GroupAlreadyExistsError]
-      error.getMessage should include(s"User $userId already has a pending membership request")
+      error.getMessage should include(s"User ${dummyUser.id} already has a pending membership request")
+    }
+
+    "reject a request for a different authenticated user" in {
+      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(existingGroup.id)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(dummyUser.id)
+
+      val result = underTest.requestGroupMember(dummyUser.id, None, "Request", existingGroup.id, okAuth).value.unsafeRunSync()
+
+      result.swap.toOption.get shouldBe a[NotAuthorizedError]
+      verify(mockGroupRepo, never()).save(any[DB], any[Group])
+    }
+
+    "reject approval when the target has no pending request" in {
+      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(existingGroup.id)
+      doReturn(IO.pure(Some(dummyUser))).when(mockUserRepo).getUserByIdOrName(dummyUser.id)
+
+      val result = underTest.requestGroupMember(dummyUser.id, None, "Approved", existingGroup.id, okAuth).value.unsafeRunSync()
+
+      result.swap.toOption.get shouldBe a[MembershipRequestNotFoundError]
+      verify(mockGroupRepo, never()).save(any[DB], any[Group])
     }
   }
 }

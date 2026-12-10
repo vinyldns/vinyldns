@@ -49,6 +49,7 @@ class MembershipRoute(
     case InvalidGroupError(msg) => complete(StatusCodes.BadRequest, msg)
     case UserNotFoundError(msg) => complete(StatusCodes.NotFound, msg)
     case InvalidGroupRequestError(msg) => complete(StatusCodes.BadRequest, msg)
+    case MembershipRequestNotFoundError(msg) => complete(StatusCodes.NotFound, msg)
     case EmailValidationError(msg) => complete(StatusCodes.BadRequest, msg)
     case SearchValidationError(msg) => complete(StatusCodes.BadRequest, msg)
   }

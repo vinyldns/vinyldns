@@ -196,4 +196,6 @@ final case class UnableToRemoveLastAdminUserFromGroupError(msg: String) extends 
 
 final case class InvalidGroupRequestError(msg: String) extends Throwable(msg)
 
+final case class MembershipRequestNotFoundError(msg: String) extends Throwable(msg)
+
 final case class SearchValidationError(msg: String) extends Throwable(msg)

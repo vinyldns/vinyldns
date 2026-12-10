@@ -21,6 +21,7 @@ import cats.implicits._
 import scalikejdbc.DB
 import vinyldns.api.Interfaces._
 import vinyldns.api.config.ValidEmailConfig
+import vinyldns.api.domain.zone.NotAuthorizedError
 import vinyldns.api.repository.ApiDataAccessor
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.membership.LockStatus.LockStatus
@@ -118,36 +119,41 @@ class MembershipService(
     } yield deletedGroup
 
   def requestGroupMember(
-                          userId: String,
-                          description: Option[String],
-                          status: String,
-                          groupId: String,
-                          authPrincipal: AuthPrincipal
-                        ): Result[Group] =
-    for{
+      userId: String,
+      description: Option[String],
+      status: String,
+      groupId: String,
+      authPrincipal: AuthPrincipal
+  ): Result[Group] =
+    for {
+      _ <- if (Set("Request", "Approved", "Rejected").contains(status)) ().asRight.toResult
+      else InvalidGroupRequestError("Invalid membership transfer status").asLeft.toResult
       existingGroup <- getExistingGroup(groupId)
       user <- getUser(userId, authPrincipal)
-      _ <- if (existingGroup.memberIds.contains(userId) || existingGroup.adminUserIds.contains(userId))
-        GroupAlreadyExistsError(s"User $userId is already a member of the group").asLeft.toResult
-      else if (existingGroup.membershipAccessStatus.exists(mas =>
-        mas.pendingReviewMember.nonEmpty &&
-          mas.pendingReviewMember.exists(m => m.userId == userId)
-          && (status != "Approved" && status != "Rejected")))
-        GroupAlreadyExistsError(s"User $userId already has a pending membership request").asLeft.toResult
+      _ <- if (status != "Request" || user.id == authPrincipal.userId) ().asRight.toResult
+      else NotAuthorizedError("Users may only request access for themselves").asLeft.toResult
+      _ <- status match {
+        case "Approved" | "Rejected" => canEditGroup(existingGroup, authPrincipal).toResult
+        case _ => ().toResult
+      }
+      _ <- if (existingGroup.memberIds.contains(user.id) || existingGroup.adminUserIds.contains(user.id))
+        GroupAlreadyExistsError(s"User ${user.id} is already a member of the group").asLeft.toResult
       else ().asRight.toResult
+      hasPendingRequest = existingGroup.membershipAccessStatus.exists(
+        _.pendingReviewMember.exists(_.userId == user.id)
+      )
+      _ <- status match {
+        case "Request" if hasPendingRequest =>
+          GroupAlreadyExistsError(s"User ${user.id} already has a pending membership request").asLeft.toResult
+        case "Approved" | "Rejected" if !hasPendingRequest =>
+          MembershipRequestNotFoundError(s"User ${user.id} has no pending membership request").asLeft.toResult
+        case _ => ().asRight.toResult
+      }
       newGroup <- status match {
-        case "Request" =>
-          IO(existingGroup.pendingReviewMember(user, description, authPrincipal)).toResult
-        case "Approved" =>
-          for {
-            _ <- canEditGroup(existingGroup, authPrincipal).toResult
-          } yield existingGroup.approvedMember(user, description, authPrincipal)
-        case "Rejected" =>
-          for {
-            _ <- canEditGroup(existingGroup, authPrincipal).toResult
-          } yield existingGroup.rejectedMember(user, description, authPrincipal)
-        case _ =>
-          InvalidGroupRequestError("Invalid membership transfer status").asLeft.toResult
+        case "Request" => IO(existingGroup.pendingReviewMember(user, description, authPrincipal)).toResult
+        case "Approved" => IO(existingGroup.approvedMember(user, description, authPrincipal)).toResult
+        case "Rejected" => IO(existingGroup.rejectedMember(user, description, authPrincipal)).toResult
+        case _ => InvalidGroupRequestError("Invalid membership transfer status").asLeft.toResult
       }
       addedAdmins = newGroup.adminUserIds.diff(existingGroup.adminUserIds)
       addedNonAdmins = newGroup.memberIds.diff(existingGroup.memberIds).diff(addedAdmins) ++

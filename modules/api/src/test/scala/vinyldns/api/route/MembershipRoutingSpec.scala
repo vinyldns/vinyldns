@@ -955,6 +955,22 @@ class MembershipRoutingSpec
       }
     }
 
+    "return a 404 when an admin decides a request that is not pending" in {
+      val membershipApprovalJson = s"""{
+      "userId": "testUser",
+      "status": "Approved"
+    }"""
+
+      doReturn(result(MembershipRequestNotFoundError("No pending membership request")))
+        .when(membershipService)
+        .requestGroupMember(any[String], any[Option[String]], any[String], anyString, any[AuthPrincipal])
+
+      Put("/groups/test/access").withEntity(HttpEntity(ContentTypes.`application/json`, membershipApprovalJson)) ~>
+        Route.seal(membershipRoute) ~> check {
+        status shouldBe StatusCodes.NotFound
+      }
+    }
+
     "return a 403 Forbidden when not authorized to approve requests" in {
       val membershipAccessJson = s"""{
       "userId": "testUser",
