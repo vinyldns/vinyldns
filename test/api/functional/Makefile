@@ -87,15 +87,12 @@ run-local: prepare-artifact build
 	@set -euo pipefail; \
 	USE_TTY=""; \
 	test -t 1 && USE_TTY="-t"; \
-	docker run -i $${USE_TTY} --rm $(DOCKER_PARAMS) -e API_TIMEOUT=$(API_TIMEOUT) \
+	docker run -i $${USE_TTY} --rm $(DOCKER_PARAMS) --network vinyldns_func_test_net -e API_TIMEOUT=$(API_TIMEOUT) \
 	   -v "$(ROOT_DIR)/../../../modules/api/src/test/functional:/functional_test:ro" \
 	   -p 9000:9000 -p 19001-19003:19001-19003 \
 	   -p 19001:19001/udp \
 	   $(IMAGE_NAME) \
 	   $(ARG_SEPARATOR) $(WITH_ARGS)
-	@set -euo pipefail
-	USE_TTY="" && test -t 1 && USE_TTY="-t"
-	docker run -i $${USE_TTY} $(DOCKER_PARAMS) --network vinyldns_func_test_net -p 9000:9000 -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME) $(ARG_SEPARATOR) $(WITH_ARGS)
 
 # Runs the dependencies for the functional test in the background
 # This is useful when running the tests on your host machine against the API in a container
@@ -104,7 +101,6 @@ run-deps-bg:
 	docker stop $(IMAGE_NAME) &> /dev/null || true
 	docker rm $(IMAGE_NAME) &> /dev/null || true
 	USE_TTY="" && test -t 1 && USE_TTY="-t"
-	docker run -d $${USE_TTY} --name $(IMAGE_NAME) $(DOCKER_PARAMS) -e API_TIMEOUT=$(API_TIMEOUT) --entrypoint "/run-deps.sh" -p 9000:9000 -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME)
 	docker run -d $${USE_TTY} --network vinyldns_func_test_net --name $(IMAGE_NAME) --rm $(DOCKER_PARAMS) --entrypoint "/initialize.sh" -p 9000:9000 -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME) all tail-logs
 
 run-local:
