@@ -149,7 +149,6 @@ class ZoneServiceSpec
     "test@test.com",
     connection = testConnection,
     adminGroupId = okGroup.id
-      mockValidEmailConfigEmpty)
   )
 
   override protected def beforeEach(): Unit = {
