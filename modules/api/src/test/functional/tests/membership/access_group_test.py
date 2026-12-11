@@ -499,7 +499,7 @@ def test_group_not_found_access_group(shared_zone_test_context):
     fake_id = "nonexistent-group-id"
     access_update = {
         "userId": "user1",
-        "status": "PendingReview"
+        "status": "Request"
     }
 
     client.access_group(fake_id, access_update, status=404)
@@ -507,7 +507,7 @@ def test_group_not_found_access_group(shared_zone_test_context):
 
 def test_already_member_cannot_approve_access_group(shared_zone_test_context):
     """
-    Tests that a regular member (not admin) can update group access
+    Tests that an admin cannot approve access for a user already in the group
     """
     admin_client = shared_zone_test_context.ok_vinyldns_client
     member_client = shared_zone_test_context.dummy_vinyldns_client
@@ -534,7 +534,7 @@ def test_already_member_cannot_approve_access_group(shared_zone_test_context):
             "userId": "dummy",
             "status": "Approved"
         }
-        response = member_client.access_group(saved_group["id"], access_update, status=409)
+        response = admin_client.access_group(saved_group["id"], access_update, status=409)
         assert_that(response, is_("User dummy is already a member of the group"))
 
     finally:
@@ -567,7 +567,7 @@ def test_already_member_cannot_request_access_group(shared_zone_test_context):
 
         access_update = {
             "userId": "dummy",
-            "status": "Requested"
+            "status": "Request"
         }
 
         response = member_client.access_group(saved_group["id"], access_update, status=409)
@@ -708,8 +708,8 @@ def test_access_group_with_empty_lists(shared_zone_test_context):
     saved_group = None
 
     try:
-        member1 = {"id": "dummy", "userStatus": "PendingReview"}
-        member2 = {"id": "support-user-id", "userStatus": "PendingReview"}
+        member1 = {"userId": "dummy", "status": "PendingReview"}
+        member2 = {"userId": "support-user-id", "status": "PendingReview"}
 
         new_group = {
             "name": "test-clear-access-lists",
