@@ -444,6 +444,12 @@ describe('Controller: RecordsController', function () {
                 return spyOn(this.zonesService, 'getZoneChanges')
                     .and.returnValue(this.q.when({data: {zoneChanges: [change]}}));
             };
+            this.$httpBackend.when('GET', '/api/users/currentuser').respond({});
+            var never = this.q.defer().promise;
+            spyOn(this.recordsService, 'getZone').and.returnValue(never);
+            spyOn(this.recordsService, 'listRecordSetsByZone').and.returnValue(never);
+            spyOn(this.recordsService, 'listRecordSetChanges').and.returnValue(never);
+            this.timeout.flush();
             this.scope.zoneId = 'zone-1';
             this.scope.zoneInfo = {id: 'zone-1', name: 'dummy.', status: 'Active'};
             this.scope.alerts = [];
