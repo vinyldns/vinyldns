@@ -892,13 +892,6 @@
   font-size: 0.72rem !important;
 }
 
-.vds-zone-change-history-table .btn-danger {
-  max-width: 100%;
-  white-space: nowrap;
-  padding: 2px 8px;
-  font-size: 0.72rem;
-}
-
 .vds-zone-change-history-table .vds-table-link {
   display: inline-block;
   max-width: 100%;

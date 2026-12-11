@@ -228,6 +228,11 @@ export function ZoneDetailPage() {
     icon: string;
     accent: string;
   } | null>(null);
+  // Zone change created by the last "Sync Zone" click; polled until it is Synced/Failed.
+  const [syncWatch, setSyncWatch] = useState<{
+    changeId?: string;
+    startedAt: number;
+  } | null>(null);
 
   const [recentRcDateSort, setRecentRcDateSort] = useState<SortDir>(null);
   const [rcTimeSort, setRcTimeSort] = useState<SortDir>(null);
@@ -392,7 +397,8 @@ export function ZoneDetailPage() {
   // ── Sync zone ──────────────────────────────────────────────────────────────
   const syncMutation = useMutation({
     mutationFn: () => zonesService.syncZone(id),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      setSyncWatch({ changeId: res.data?.id, startedAt: Date.now() });
       // The sync request only queues a zone change (status "Pending"); the zone itself is
       // "Syncing" until the handler finishes. Show that immediately, like the old portal, and
       // let the polling in the zone query pick up the final status.
@@ -435,6 +441,69 @@ export function ZoneDetailPage() {
       setTimeout(() => setOwnershipAlert(null), 8000);
     },
   });
+
+  // ── Watch the sync zone change until it finishes ───────────────────────────
+  const SYNC_WATCH_TIMEOUT_MS = 5 * 60 * 1000;
+  const { data: syncWatchData } = useQuery({
+    queryKey: ["zone-sync-watch", id, syncWatch?.startedAt],
+    queryFn: async () =>
+      (await zonesService.getZoneChanges(10, undefined, id)).data,
+    enabled: Boolean(id) && syncWatch !== null,
+    refetchInterval: 3000,
+    gcTime: 0,
+  });
+
+  useEffect(() => {
+    if (!syncWatch) return;
+    const changes = syncWatchData?.zoneChanges ?? [];
+    const change = syncWatch.changeId
+      ? changes.find((c) => c.id === syncWatch.changeId)
+      : changes.find(
+          (c) =>
+            c.changeType === "Sync" &&
+            new Date(c.created).getTime() >= syncWatch.startedAt - 60000,
+        );
+
+    const finish = () => {
+      setSyncWatch(null);
+      void queryClient.invalidateQueries({ queryKey: ["zone", id] });
+      void queryClient.invalidateQueries({ queryKey: ["zone-changes", id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["zone-recordsets", id],
+      });
+    };
+
+    if (change?.status === "Synced" || change?.status === "Complete") {
+      finish();
+      setOwnershipAlert({
+        type: "success",
+        title: "Zone Sync Completed",
+        icon: "bi-check-circle-fill",
+        accent: "#16a34a",
+        msg: `Zone “${zoneData?.name ?? id}” was synced successfully.`,
+      });
+      setTimeout(() => setOwnershipAlert(null), 6000);
+    } else if (change?.status === "Failed") {
+      finish();
+      setOwnershipAlert({
+        type: "danger",
+        title: "Zone Sync Failed",
+        icon: "bi-exclamation-octagon-fill",
+        accent: "#dc2626",
+        msg: `Zone “${zoneData?.name ?? id}” could not be synced. Check the Error column in Zone Changes for details.`,
+      });
+      setTimeout(() => setOwnershipAlert(null), 8000);
+    } else if (Date.now() - syncWatch.startedAt > SYNC_WATCH_TIMEOUT_MS) {
+      setSyncWatch(null);
+    }
+  }, [
+    syncWatchData,
+    syncWatch,
+    id,
+    queryClient,
+    zoneData?.name,
+    SYNC_WATCH_TIMEOUT_MS,
+  ]);
 
   // ── Update zone (Manage Zone tab) ──────────────────────────────────────────
   const updateZoneMutation = useMutation({
@@ -2092,7 +2161,10 @@ export function ZoneDetailPage() {
                       )
                       .map((c) => (
                         <tr key={c.id}>
-                          <td className="vds-table-secondary small" style={{ width: "140px" }}>
+                          <td
+                            className="vds-table-secondary small"
+                            style={{ width: "140px" }}
+                          >
                             {formatDateTimeStack(c.created)}
                           </td>
                           <td className="fw-semibold vds-table-primary">
@@ -2423,7 +2495,10 @@ export function ZoneDetailPage() {
                               <Link
                                 to={`/groups/${c.zone.adminGroupId}`}
                                 className="vds-table-link vds-table-mono"
-                                style={{ fontSize: "0.75rem", wordBreak: "break-word" }}
+                                style={{
+                                  fontSize: "0.75rem",
+                                  wordBreak: "break-word",
+                                }}
                               >
                                 {c.zone.adminGroupId}
                               </Link>
@@ -2451,10 +2526,14 @@ export function ZoneDetailPage() {
                                 className="btn btn-danger btn-sm"
                                 onClick={() =>
                                   setZoneChangeError(
-                                    c.systemMessage || "Zone synchronization failed",
+                                    c.systemMessage ||
+                                      "Zone synchronization failed",
                                   )
                                 }
-                                style={{ whiteSpace: "nowrap", fontSize: "0.75rem" }}
+                                style={{
+                                  whiteSpace: "nowrap",
+                                  fontSize: "0.75rem",
+                                }}
                               >
                                 View Error
                               </button>
