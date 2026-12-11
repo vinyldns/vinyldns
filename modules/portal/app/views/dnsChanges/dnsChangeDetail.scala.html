@@ -191,7 +191,11 @@
                                         {{change.record.ptrdname}}
                                     </td>
                                     <td ng-if="change.type=='TXT'" class="wrap-long-text">
-                                        {{change.record.text}}
+                                        <ul class="table-cell-list">
+                                        <li class="wrap-long-text" ng-repeat="text in txtRecordGroups[getTxtGroupKey(change)] track by $index">
+                                            {{text}}
+                                        </li>
+                                        </ul>
                                     </td>
                                     <td ng-if="change.type=='MX'">
                                         <ul>
