@@ -22,7 +22,7 @@ import { formatDateTime } from '../../utils/dateUtils';
 type SortDir = 'asc' | 'desc' | null;
 type SortCol = 'name' | 'adminGroup' | 'lastSync';
 
-function SortArrow({ dir }: { dir: SortDir }) {
+export function SortArrow({ dir }: { dir: SortDir }) {
   if (dir === 'asc')  return <i className="bi bi-arrow-up"      style={{ fontSize: '0.7rem', color: '#2e5090', marginLeft: 3 }} />;
   if (dir === 'desc') return <i className="bi bi-arrow-down"    style={{ fontSize: '0.7rem', color: '#2e5090', marginLeft: 3 }} />;
   return                     <i className="bi bi-arrow-down-up" style={{ fontSize: '0.65rem', color: '#898a8b', marginLeft: 3, opacity: 0.7 }} />;

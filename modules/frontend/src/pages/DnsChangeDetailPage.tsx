@@ -33,6 +33,19 @@ import { useProfile } from "../contexts/ProfileContext";
 import { useBreadcrumbs } from "../contexts/BreadcrumbContext";
 import { Pagination } from "../components/common/Pagination";
 import type { SingleChange, ValidationError } from "../types/dnsChange";
+import { SortArrow } from "../components/zones/ZonesTable";
+
+type SortCol =
+  "changeType" | "inputName" | "recordName" | "zoneName" | "type" | "status";
+
+const sortableThStyle: React.CSSProperties = {
+  position: "sticky",
+  top: 0,
+  zIndex: 2,
+  cursor: "pointer",
+  userSelect: "none",
+  whiteSpace: "nowrap",
+};
 
 /**
  * Maps a batch change status string from the API to the corresponding VDS
@@ -436,6 +449,20 @@ export function DnsChangeDetailPage() {
   const [idCopied, setIdCopied] = useState(false);
   const [pageSize, setPageSize] = useState(100);
   const [pageNum, setPageNum] = useState(1);
+  const [sortState, setSortState] = useState<{
+    col: SortCol;
+    dir: "asc" | "desc";
+  } | null>(null);
+  const toggleSort = (col: SortCol) => {
+    setSortState((prev) =>
+      prev?.col === col
+        ? { col, dir: prev.dir === "asc" ? "desc" : "asc" }
+        : { col, dir: "asc" },
+    );
+    setPageNum(1);
+  };
+  const sortDir = (col: SortCol) =>
+    sortState?.col === col ? sortState.dir : null;
 
   const handleCopyId = () => {
     if (!change) return;
@@ -553,6 +580,16 @@ export function DnsChangeDetailPage() {
     });
   }, [searchQuery, change]);
 
+  // Sorting is applied after filtering and before pagination.
+  const sortedChanges = useMemo(() => {
+    if (!sortState) return filteredChanges;
+    const dir = sortState.dir === "asc" ? 1 : -1;
+    return [...filteredChanges].sort(
+      (a, b) =>
+        dir * (a[sortState.col] ?? "").localeCompare(b[sortState.col] ?? ""),
+    );
+  }, [filteredChanges, sortState]);
+
   // Reset to page 1 whenever the search query changes.
   useEffect(() => {
     setPageNum(1);
@@ -567,7 +604,7 @@ export function DnsChangeDetailPage() {
   const pageSizes = ([10, 25, 50, 100] as const).filter(
     (s) => s <= pageSize || nextPageEnabled,
   );
-  const displayedChanges = filteredChanges.slice(
+  const displayedChanges = sortedChanges.slice(
     (pageNum - 1) * pageSize,
     pageNum * pageSize,
   );
@@ -756,9 +793,7 @@ export function DnsChangeDetailPage() {
             />
             <span className="vds-info-label">Description</span>
           </div>
-          <p className="mb-0 vds-description-text">
-            {change.comments}
-          </p>
+          <p className="mb-0 vds-description-text">{change.comments}</p>
         </div>
       )}
 
@@ -801,7 +836,8 @@ export function DnsChangeDetailPage() {
               Your DNS Change requires further review.
             </span>{" "}
             <span style={{ opacity: 0.85 }}>
-              It will be reviewed within 24 hours and either approved for processing or rejected with an explanation.
+              It will be reviewed within 24 hours and either approved for
+              processing or rejected with an explanation.
             </span>{" "}
             <a
               href="https://www.vinyldns.io/portal/manual-review-scheduling"
@@ -887,7 +923,9 @@ export function DnsChangeDetailPage() {
                 }
               >
                 <i className="bi bi-clipboard2-check" />
-                <span className="vds-btn-flat__label">Go to Review Actions</span>
+                <span className="vds-btn-flat__label">
+                  Go to Review Actions
+                </span>
               </button>
             )}
             {canCancelChange && (
@@ -964,27 +1002,42 @@ export function DnsChangeDetailPage() {
           >
             <thead>
               <tr className="vds-table-header-row">
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Change Type
+                <th
+                  style={sortableThStyle}
+                  onClick={() => toggleSort("changeType")}
+                >
+                  Change Type <SortArrow dir={sortDir("changeType")} />
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Input Name
+                <th
+                  style={sortableThStyle}
+                  onClick={() => toggleSort("inputName")}
+                >
+                  Input Name <SortArrow dir={sortDir("inputName")} />
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Recordset Name
+                <th
+                  style={sortableThStyle}
+                  onClick={() => toggleSort("recordName")}
+                >
+                  Recordset Name <SortArrow dir={sortDir("recordName")} />
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Zone Name
+                <th
+                  style={sortableThStyle}
+                  onClick={() => toggleSort("zoneName")}
+                >
+                  Zone Name <SortArrow dir={sortDir("zoneName")} />
                 </th>
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Record Type
+                <th style={sortableThStyle} onClick={() => toggleSort("type")}>
+                  Record Type <SortArrow dir={sortDir("type")} />
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
                   Record Data
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 2 }}>TTL</th>
-                <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
-                  Status
+                <th
+                  style={sortableThStyle}
+                  onClick={() => toggleSort("status")}
+                >
+                  Status <SortArrow dir={sortDir("status")} />
                 </th>
                 <th style={{ position: "sticky", top: 0, zIndex: 2 }}>
                   Additional Info
