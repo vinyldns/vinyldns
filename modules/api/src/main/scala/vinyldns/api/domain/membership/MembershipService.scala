@@ -21,6 +21,7 @@ import cats.implicits._
 import scalikejdbc.DB
 import vinyldns.api.Interfaces._
 import vinyldns.api.config.ValidEmailConfig
+import vinyldns.api.domain.zone.NotAuthorizedError
 import vinyldns.api.repository.ApiDataAccessor
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.membership.LockStatus.LockStatus
@@ -29,10 +30,11 @@ import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.domain.membership._
 import vinyldns.core.domain.record.RecordSetRepository
 import vinyldns.core.Messages._
+import vinyldns.core.notifier.{AllNotifiers, Notification}
 import vinyldns.mysql.TransactionProvider
 
 object MembershipService {
-  def apply(dataAccessor: ApiDataAccessor,emailConfig:ValidEmailConfig): MembershipService =
+  def apply(dataAccessor: ApiDataAccessor,emailConfig:ValidEmailConfig,notifiers: AllNotifiers): MembershipService =
     new MembershipService(
       dataAccessor.groupRepository,
       dataAccessor.userRepository,
@@ -41,7 +43,8 @@ object MembershipService {
       dataAccessor.generateZoneRepository,
       dataAccessor.groupChangeRepository,
       dataAccessor.recordSetRepository,
-      emailConfig
+      emailConfig,
+      notifiers
     )
 }
 
@@ -53,8 +56,9 @@ class MembershipService(
     generateZoneRepo: GenerateZoneRepository,
     groupChangeRepo: GroupChangeRepository,
     recordSetRepo: RecordSetRepository,
-    validDomains: ValidEmailConfig
-) extends MembershipServiceAlgebra with TransactionProvider {
+    validDomains: ValidEmailConfig,
+    notifiers: AllNotifiers
+                       ) extends MembershipServiceAlgebra with TransactionProvider {
 
   import MembershipValidations._
 
@@ -84,11 +88,12 @@ class MembershipService(
       description: Option[String],
       memberIds: Set[String],
       adminUserIds: Set[String],
+      membershipStatus: Option[MembershipAccessStatus],
       authPrincipal: AuthPrincipal
   ): Result[Group] =
     for {
       existingGroup <- getExistingGroup(groupId)
-      newGroup = existingGroup.withUpdates(name, email, description, memberIds, adminUserIds)
+      newGroup = existingGroup.withUpdates(name, email, description, memberIds, adminUserIds, membershipStatus)
       _ <- groupValidation(newGroup)
       _ <- emailValidation(newGroup.email)
       _ <- canEditGroup(existingGroup, authPrincipal).toResult
@@ -112,6 +117,52 @@ class MembershipService(
       _ <- isNotInZoneAclRule(existingGroup)
       deletedGroup <- deleteGroupData(GroupChange.forDelete(existingGroup, authPrincipal), existingGroup).toResult[Group]
     } yield deletedGroup
+
+  def requestGroupMember(
+      userId: String,
+      description: Option[String],
+      status: String,
+      groupId: String,
+      authPrincipal: AuthPrincipal
+  ): Result[Group] =
+    for {
+      _ <- if (Set("Request", "Approved", "Rejected").contains(status)) ().asRight.toResult
+      else InvalidGroupRequestError("Invalid membership transfer status").asLeft.toResult
+      existingGroup <- getExistingGroup(groupId)
+      user <- getUser(userId, authPrincipal)
+      _ <- if (status != "Request" || user.id == authPrincipal.userId) ().asRight.toResult
+      else NotAuthorizedError("Users may only request access for themselves").asLeft.toResult
+      _ <- status match {
+        case "Approved" | "Rejected" => canEditGroup(existingGroup, authPrincipal).toResult
+        case _ => ().toResult
+      }
+      _ <- if (existingGroup.memberIds.contains(user.id) || existingGroup.adminUserIds.contains(user.id))
+        GroupAlreadyExistsError(s"User ${user.id} is already a member of the group").asLeft.toResult
+      else ().asRight.toResult
+      hasPendingRequest = existingGroup.membershipAccessStatus.exists(
+        _.pendingReviewMember.exists(_.userId == user.id)
+      )
+      _ <- status match {
+        case "Request" if hasPendingRequest =>
+          GroupAlreadyExistsError(s"User ${user.id} already has a pending membership request").asLeft.toResult
+        case "Approved" | "Rejected" if !hasPendingRequest =>
+          MembershipRequestNotFoundError(s"User ${user.id} has no pending membership request").asLeft.toResult
+        case _ => ().asRight.toResult
+      }
+      newGroup <- status match {
+        case "Request" => IO(existingGroup.pendingReviewMember(user, description, authPrincipal)).toResult[Group]
+        case "Approved" => IO(existingGroup.approvedMember(user, description, authPrincipal)).toResult[Group]
+        case "Rejected" => IO(existingGroup.rejectedMember(user, description, authPrincipal)).toResult[Group]
+        case _ => result[Group](InvalidGroupRequestError("Invalid membership transfer status"))
+      }
+      addedAdmins = newGroup.adminUserIds.diff(existingGroup.adminUserIds)
+      addedNonAdmins = newGroup.memberIds.diff(existingGroup.memberIds).diff(addedAdmins) ++
+        existingGroup.adminUserIds.diff(newGroup.adminUserIds).intersect(newGroup.memberIds)
+      removedMembers = existingGroup.memberIds.diff(newGroup.memberIds)
+      groupChange = GroupChange.forUpdate(newGroup, existingGroup, authPrincipal)
+      _ <- updateGroupData(groupChange, newGroup, existingGroup, addedAdmins, addedNonAdmins, removedMembers).toResult[Unit]
+      _ <- notifiers.notify(Notification(groupChange)).toResult[Unit]
+    } yield newGroup
 
   def createGroupData(
    groupChangeData: GroupChange,
