@@ -37,6 +37,7 @@ import vinyldns.core.TestMembershipData._
 import vinyldns.core.TestZoneData._
 import vinyldns.core.crypto.NoOpCrypto
 import vinyldns.core.domain.Encrypted
+import vinyldns.core.notifier.AllNotifiers
 
 import java.net.{HttpURLConnection, URL}
 import java.util.concurrent.atomic.AtomicReference
@@ -70,7 +71,8 @@ class GenerateZoneServiceSpec
     mockGenerateZoneRepository,
     mockGroupChangeRepo,
     mockRecordSetRepo,
-    mockValidEmailConfig
+    mockValidEmailConfig,
+    AllNotifiers(List.empty)
   )
 
   private val underTest = new GenerateZoneService(

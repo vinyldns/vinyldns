@@ -1063,6 +1063,8 @@ class MembershipRoutingSpec
         )
       }
     }
+  }
+
   "GET search users" should {
     "return a 200 response with every matched user's info" in {
       doReturn(result(List(dummyUserResponseInfo)))

@@ -1883,6 +1883,7 @@ class MembershipServiceSpec
       val status = "Request"
       val groupId = "testGroup"
 
+      doReturn(IO.pure(Some(existingGroup))).when(mockGroupRepo).getGroup(groupId)
       doReturn(IO.pure(None)).when(mockUserRepo).getUserByIdOrName(userId)
 
       val error = underTest.requestGroupMember(userId, description, status, groupId, okAuth).value.unsafeRunSync().swap.toOption.get
