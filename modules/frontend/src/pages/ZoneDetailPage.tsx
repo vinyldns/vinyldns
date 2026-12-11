@@ -35,6 +35,7 @@ import {
 } from "../components/modals/AclRuleModal";
 import { AbandonZoneModal } from "../components/modals/AbandonZoneModal";
 import { AclRulesModal } from "../components/modals/AclRulesModal";
+import { ZoneChangeErrorModal } from "../components/modals/ZoneChangeErrorModal";
 import { RecordSetViewerModal } from "../components/modals/RecordSetViewerModal";
 import { Pagination } from "../components/common/Pagination";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
@@ -168,6 +169,7 @@ export function ZoneDetailPage() {
     rs: RecordSet;
   } | null>(null);
   const [aclModal, setAclModal] = useState<{ rules: AclRule[] } | null>(null);
+  const [zoneChangeError, setZoneChangeError] = useState<string | null>(null);
   const navigate = useNavigate();
   const [zoneFormData, setZoneFormData] = useState<Zone | null>(null);
   const [zoneUpdateMode, setZoneUpdateMode] = useState<"idle" | "confirm">(
@@ -225,6 +227,11 @@ export function ZoneDetailPage() {
     msg: string;
     icon: string;
     accent: string;
+  } | null>(null);
+  // Zone change created by the last "Sync Zone" click; polled until it is Synced/Failed.
+  const [syncWatch, setSyncWatch] = useState<{
+    changeId?: string;
+    startedAt: number;
   } | null>(null);
 
   const [recentRcDateSort, setRecentRcDateSort] = useState<SortDir>(null);
@@ -310,6 +317,9 @@ export function ZoneDetailPage() {
       return res.data.zone;
     },
     enabled: Boolean(id),
+    // While a sync is running the API reports the zone as "Syncing"; poll until it returns to Active.
+    refetchInterval: (query) =>
+      query.state.data?.status === "Syncing" ? 5000 : false,
   });
 
   const { data: adminGroupData } = useQuery({
@@ -387,8 +397,13 @@ export function ZoneDetailPage() {
   // ── Sync zone ──────────────────────────────────────────────────────────────
   const syncMutation = useMutation({
     mutationFn: () => zonesService.syncZone(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["zone", id] });
+    onSuccess: (res) => {
+      setSyncWatch({ changeId: res.data?.id, startedAt: Date.now() });
+      // The sync request only queues a zone change (status "Pending"); the zone itself is
+      // "Syncing" until the handler finishes.
+      queryClient.setQueryData<Zone>(["zone", id], (prev) =>
+        prev ? { ...prev, status: "Syncing" } : prev,
+      );
       void queryClient.invalidateQueries({ queryKey: ["zone-changes", id] });
       setOwnershipAlert({
         type: "success",
@@ -425,6 +440,69 @@ export function ZoneDetailPage() {
       setTimeout(() => setOwnershipAlert(null), 8000);
     },
   });
+
+  // ── Watch the sync zone change until it finishes ───────────────────────────
+  const SYNC_WATCH_TIMEOUT_MS = 5 * 60 * 1000;
+  const { data: syncWatchData } = useQuery({
+    queryKey: ["zone-sync-watch", id, syncWatch?.startedAt],
+    queryFn: async () =>
+      (await zonesService.getZoneChanges(10, undefined, id)).data,
+    enabled: Boolean(id) && syncWatch !== null,
+    refetchInterval: 3000,
+    gcTime: 0,
+  });
+
+  useEffect(() => {
+    if (!syncWatch) return;
+    const changes = syncWatchData?.zoneChanges ?? [];
+    const change = syncWatch.changeId
+      ? changes.find((c) => c.id === syncWatch.changeId)
+      : changes.find(
+          (c) =>
+            c.changeType === "Sync" &&
+            new Date(c.created).getTime() >= syncWatch.startedAt - 60000,
+        );
+
+    const finish = () => {
+      setSyncWatch(null);
+      void queryClient.invalidateQueries({ queryKey: ["zone", id] });
+      void queryClient.invalidateQueries({ queryKey: ["zone-changes", id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["zone-recordsets", id],
+      });
+    };
+
+    if (change?.status === "Synced" || change?.status === "Complete") {
+      finish();
+      setOwnershipAlert({
+        type: "success",
+        title: "Zone Sync Completed",
+        icon: "bi-check-circle-fill",
+        accent: "#16a34a",
+        msg: `Zone “${zoneData?.name ?? id}” was synced successfully.`,
+      });
+      setTimeout(() => setOwnershipAlert(null), 6000);
+    } else if (change?.status === "Failed") {
+      finish();
+      setOwnershipAlert({
+        type: "danger",
+        title: "Zone Sync Failed",
+        icon: "bi-exclamation-octagon-fill",
+        accent: "#dc2626",
+        msg: `Zone “${zoneData?.name ?? id}” could not be synced. Check the Error column in Zone Changes for details.`,
+      });
+      setTimeout(() => setOwnershipAlert(null), 8000);
+    } else if (Date.now() - syncWatch.startedAt > SYNC_WATCH_TIMEOUT_MS) {
+      setSyncWatch(null);
+    }
+  }, [
+    syncWatchData,
+    syncWatch,
+    id,
+    queryClient,
+    zoneData?.name,
+    SYNC_WATCH_TIMEOUT_MS,
+  ]);
 
   // ── Update zone (Manage Zone tab) ──────────────────────────────────────────
   const updateZoneMutation = useMutation({
@@ -1109,7 +1187,9 @@ export function ZoneDetailPage() {
     }
   }, [zoneData]);
 
-  if (zoneLoading || zoneFetching) return <LoadingSpinner />;
+  // Background polling while syncing must not replace the page with the spinner.
+  if (zoneLoading || (zoneFetching && zoneData?.status !== "Syncing"))
+    return <LoadingSpinner />;
   if (!zoneData)
     return <div className="alert alert-danger m-4">Zone not found.</div>;
 
@@ -2080,7 +2160,10 @@ export function ZoneDetailPage() {
                       )
                       .map((c) => (
                         <tr key={c.id}>
-                          <td className="vds-table-secondary small">
+                          <td
+                            className="vds-table-secondary small"
+                            style={{ width: "140px" }}
+                          >
                             {formatDateTimeStack(c.created)}
                           </td>
                           <td className="fw-semibold vds-table-primary">
@@ -2285,14 +2368,16 @@ export function ZoneDetailPage() {
                       Updated <SortArrow dir={zcUpdatedSort} />
                     </th>
                     <th>Change Type</th>
+                    <th>Status</th>
                     <th>Admin Group</th>
                     <th>ACL</th>
+                    <th>Error</th>
                   </tr>
                 </thead>
                 <tbody>
                   {!zcData?.zoneChanges?.length ? (
                     <tr>
-                      <td colSpan={8} className="text-center text-muted py-5">
+                      <td colSpan={10} className="text-center text-muted py-5">
                         <i className="bi bi-journal-text fs-3 d-block mb-2 opacity-25" />
                         No zone changes found.
                       </td>
@@ -2357,7 +2442,7 @@ export function ZoneDetailPage() {
                             {formatDateTimeStack(c.zone.updated)}
                           </td>
                           <td>
-                            <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <div className="vds-zone-change-type-cell">
                               <span
                                 className={`vds-change-badge vds-change-badge--${c.changeType === "AutomatedSync" ? "sync" : c.changeType.toLowerCase()}`}
                               >
@@ -2389,11 +2474,19 @@ export function ZoneDetailPage() {
                               </button>
                             </div>
                           </td>
+                          <td>
+                            <span
+                              className={`vds-zone-status-badge ${changeStatusClass(c.status)}`}
+                            >
+                              {c.status}
+                            </span>
+                          </td>
                           <td className="small">
                             {zcGroupNames[c.zone.adminGroupId] ? (
                               <Link
                                 to={`/groups/${c.zone.adminGroupId}`}
                                 className="vds-table-link"
+                                style={{ wordBreak: "break-word" }}
                               >
                                 {zcGroupNames[c.zone.adminGroupId]}
                               </Link>
@@ -2401,7 +2494,10 @@ export function ZoneDetailPage() {
                               <Link
                                 to={`/groups/${c.zone.adminGroupId}`}
                                 className="vds-table-link vds-table-mono"
-                                style={{ fontSize: "0.75rem" }}
+                                style={{
+                                  fontSize: "0.75rem",
+                                  wordBreak: "break-word",
+                                }}
                               >
                                 {c.zone.adminGroupId}
                               </Link>
@@ -2412,13 +2508,33 @@ export function ZoneDetailPage() {
                           <td>
                             {(c.zone.acl?.rules?.length ?? 0) > 0 && (
                               <button
-                                className="btn btn-sm vds-btn-flat px-2 py-0 d-flex align-items-center gap-1 vds-history-btn"
+                                className="btn btn-sm vds-btn-flat px-2 py-0 d-flex align-items-center gap-1 vds-history-btn vds-zone-acl-btn"
                                 onClick={() =>
                                   setAclModal({ rules: c.zone.acl!.rules })
                                 }
                               >
                                 <i className="bi bi-shield-lock" />
                                 ACL Rules
+                              </button>
+                            )}
+                          </td>
+                          <td>
+                            {c.status === "Failed" && c.systemMessage && (
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() =>
+                                  setZoneChangeError(
+                                    c.systemMessage ||
+                                      "Zone synchronization failed",
+                                  )
+                                }
+                                style={{
+                                  whiteSpace: "nowrap",
+                                  fontSize: "0.75rem",
+                                }}
+                              >
+                                View Error
                               </button>
                             )}
                           </td>
@@ -3849,6 +3965,14 @@ export function ZoneDetailPage() {
           isOpen={Boolean(aclModal)}
           rules={aclModal.rules}
           onClose={() => setAclModal(null)}
+        />
+      )}
+      {/* ── Zone Change Error Modal ── */}
+      {zoneChangeError !== null && (
+        <ZoneChangeErrorModal
+          isOpen
+          message={zoneChangeError}
+          onClose={() => setZoneChangeError(null)}
         />
       )}
       {/* ── Record Set Viewer Modal ── */}

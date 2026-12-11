@@ -800,48 +800,116 @@
  */
 .vds-zone-change-history-table {
   table-layout: fixed;
-  min-width: 860px;
+  min-width: 1100px;
 }
 
 .vds-zone-change-history-table thead th:nth-child(1),
 .vds-zone-change-history-table tbody td:nth-child(1) {
-  width: 13%;
+  width: 9%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(2),
 .vds-zone-change-history-table tbody td:nth-child(2) {
-  width: 14%;
+  width: 13%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(3),
 .vds-zone-change-history-table tbody td:nth-child(3) {
-  width: 10%;
+  width: 8%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(4),
 .vds-zone-change-history-table tbody td:nth-child(4),
 .vds-zone-change-history-table thead th:nth-child(5),
 .vds-zone-change-history-table tbody td:nth-child(5) {
-  width: 11%;
+  width: 10%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(6),
 .vds-zone-change-history-table tbody td:nth-child(6) {
-  width: 14%;
+  width: 12%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(7),
 .vds-zone-change-history-table tbody td:nth-child(7) {
-  width: 14%;
+  width: 8%;
 }
 
 .vds-zone-change-history-table thead th:nth-child(8),
 .vds-zone-change-history-table tbody td:nth-child(8) {
-  width: 13%;
+  width: 11%;
+}
+
+.vds-zone-change-history-table thead th:nth-child(9),
+.vds-zone-change-history-table tbody td:nth-child(9) {
+  width: 10%;
+}
+
+.vds-zone-change-history-table thead th:nth-child(10),
+.vds-zone-change-history-table tbody td:nth-child(10) {
+  width: 9%;
+}
+
+.vds-zone-change-history-table thead th,
+.vds-zone-change-history-table tbody td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.vds-zone-change-history-table thead th {
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.vds-zone-change-history-table tbody td {
+  overflow: visible;
+}
+
+.vds-zone-change-type-cell {
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.vds-zone-change-history-table .vds-change-badge {
+  max-width: 100%;
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vds-zone-change-history-table .vds-zone-status-badge {
+  white-space: nowrap;
+}
+
+.vds-zone-change-history-table .vds-zone-acl-btn {
+  max-width: 100%;
+  white-space: nowrap;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+  font-size: 0.72rem !important;
+}
+
+.vds-zone-change-history-table .vds-table-link {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* Below 1100px the table scrolls horizontally rather than squeezing badges */
+@media (width <= 1100px) {
+  .vds-zone-change-history-table {
+    table-layout: auto;
+  }
 }
 
 .vds-zone-change-datetime {
   display: inline-flex;
+  flex-direction: column;
   line-height: 1.25;
 }
 

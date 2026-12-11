@@ -18,6 +18,7 @@ import api, { urlBuilder } from "./api";
 import type {
   Zone,
   ZoneListResponse,
+  ZoneChange,
   ZoneChangesResponse,
   DeletedZonesResponse,
   ZoneCount,
@@ -161,7 +162,7 @@ export const zonesService = {
   },
 
   syncZone(id: string) {
-    return api.post<{ zone: Zone }>(`/zones/${id}/sync`, {});
+    return api.post<Partial<ZoneChange>>(`/zones/${id}/sync`, {});
   },
 
   normalizeZoneDates(zone: Zone): Zone {

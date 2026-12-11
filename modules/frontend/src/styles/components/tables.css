@@ -502,6 +502,29 @@
   border-left: 3px solid #e74c3c;
 }
 
+/**
+ * UI Component: Stacked date/time formatting
+ */
+.vds-zone-change-datetime {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.vds-zone-change-datetime__date {
+  display: block;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.vds-zone-change-datetime__time {
+  display: block;
+  font-size: 0.9em;
+  color: inherit;
+  word-break: break-word;
+}
+
 .vds-table-fetch-overlay {
   position: absolute;
   inset: 0;
