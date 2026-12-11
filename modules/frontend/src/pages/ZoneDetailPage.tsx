@@ -400,8 +400,7 @@ export function ZoneDetailPage() {
     onSuccess: (res) => {
       setSyncWatch({ changeId: res.data?.id, startedAt: Date.now() });
       // The sync request only queues a zone change (status "Pending"); the zone itself is
-      // "Syncing" until the handler finishes. Show that immediately, like the old portal, and
-      // let the polling in the zone query pick up the final status.
+      // "Syncing" until the handler finishes.
       queryClient.setQueryData<Zone>(["zone", id], (prev) =>
         prev ? { ...prev, status: "Syncing" } : prev,
       );
