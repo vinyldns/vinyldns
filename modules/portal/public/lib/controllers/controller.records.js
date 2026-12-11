@@ -15,7 +15,7 @@
  */
 
 angular.module('controller.records', [])
-    .controller('RecordsController', function ($scope, $timeout, $log, recordsService, groupsService, pagingService, profileService, utilityService, $q) {
+    .controller('RecordsController', function ($scope, $timeout, $log, recordsService, zonesService, groupsService, pagingService, profileService, utilityService, $q) {
 
     /**
       * Scope data initial setup
@@ -628,10 +628,77 @@ angular.module('controller.records', [])
             });
     };
 
+    var ZONE_SYNC = {
+        pollIntervalMs: 3000,
+        timeoutMs: 5 * 60 * 1000
+    };
+    $scope.zoneSync = ZONE_SYNC;
+    var syncWatchTimer;
+
+    function watchZoneSync(syncChange) {
+        var startedAt = Date.now();
+        function finish(change) {
+            syncWatchTimer = undefined;
+            var zoneName = $scope.zoneInfo.name;
+            if (change.systemMessage) {
+                $scope.alerts.push({type: 'danger',
+                    content: 'Zone "' + zoneName + '" could not be synced: ' + change.systemMessage});
+            } else {
+                $scope.alerts.push(utilityService.success('Zone "' + zoneName + '" was synced successfully.'));
+            }
+            $scope.refreshZone();
+            $scope.refreshRecords();
+            $scope.refreshRecordChangesPreview();
+            $scope.refreshRecordChanges();
+        }
+
+        function check(response) {
+            var change = (response.data.zoneChanges || []).find(function(c) {
+                return c.id === syncChange.id;
+            });
+            if (change && change.status !== syncChange.status) {
+                finish(change);
+            } else if (Date.now() - startedAt > ZONE_SYNC.timeoutMs) {
+                syncWatchTimer = undefined;
+            } else {
+                schedule();
+            }
+        }
+
+        function schedule() {
+            syncWatchTimer = $timeout(poll, ZONE_SYNC.pollIntervalMs);
+        }
+
+        function poll() {
+            return zonesService
+                .getZoneChanges(undefined, undefined, $scope.zoneId)
+                .then(check)
+                .catch(function(error) {
+                    syncWatchTimer = undefined;
+                    handleError(error, 'zonesService::getZoneChanges-failure');
+                });
+        }
+
+        schedule();
+    }
+
+    $scope.$on('$destroy', function() {
+        if (syncWatchTimer) {
+            $timeout.cancel(syncWatchTimer);
+        }
+    });
+
     $scope.syncZone = function() {
         function success(response) {
             $log.debug('recordsService::syncZone-success');
-            location.reload();
+            // The API returns the queued sync zone change; its zone carries the in-progress status
+            var syncChange = response.data;
+            $scope.zoneInfo.status = syncChange.zone.status;
+            $scope.alerts.push(utilityService.success('Zone sync started for "' + $scope.zoneInfo.name + '".'));
+            if (syncWatchTimer) {
+                $timeout.cancel(syncWatchTimer);
+            }
+            watchZoneSync(syncChange);
         }
         return recordsService
             .syncZone($scope.zoneId)

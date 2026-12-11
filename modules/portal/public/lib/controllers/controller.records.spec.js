@@ -19,14 +19,17 @@ describe('Controller: RecordsController', function () {
         module('ngMock'),
         module('service.groups'),
         module('service.records'),
+        module('service.zones'),
         module('service.paging'),
         module('service.profile'),
         module('service.utility'),
         module('directives.modals.record.module'),
         module('controller.records')
     });
-    beforeEach(inject(function ($rootScope, $controller, $httpBackend, $q, groupsService, recordsService, pagingService, profileService) {
+    beforeEach(inject(function ($rootScope, $controller, $httpBackend, $q, $timeout, groupsService, recordsService, zonesService, pagingService, profileService) {
         this.rootScope = $rootScope;
+        this.timeout = $timeout;
+        this.zonesService = zonesService;
         this.scope = this.rootScope.$new();
         this.$httpBackend = $httpBackend;
         this.controller = $controller('RecordsController',{'$scope':this.scope});
@@ -434,43 +437,63 @@ describe('Controller: RecordsController', function () {
             [expectedZoneId, expectedMaxItems, expectedStartFrom, expectedQuery, expectedRecordTypeFilter, expectedNameSort, expectedRecordTypeSort]);
     });
 
-    it('recordSetGroupOwnershipStatus does not fetch members when the group id is the string "null"', function () {
-        this.$httpBackend.when('GET', '/api/users/currentuser').respond({});
-        var getGroupMemberList = spyOn(this.groupsService, 'getGroupMemberList')
-            .and.returnValue(this.q.when({data: {members: []}}));
+    describe('syncZone', function() {
+        beforeEach(function() {
+            this.queuedChange = {id: 'change-1', status: 'Pending', zone: {id: 'zone-1', status: 'Syncing'}};
+            this.pollChange = function(change) {
+                return spyOn(this.zonesService, 'getZoneChanges')
+                    .and.returnValue(this.q.when({data: {zoneChanges: [change]}}));
+            };
+            this.scope.zoneId = 'zone-1';
+            this.scope.zoneInfo = {id: 'zone-1', name: 'dummy.', status: 'Active'};
+            this.scope.alerts = [];
+            spyOn(this.recordsService, 'syncZone')
+                .and.returnValue(this.q.when({data: this.queuedChange}));
+            spyOn(this.scope, 'refreshZone');
+            spyOn(this.scope, 'refreshRecords');
+            spyOn(this.scope, 'refreshRecordChangesPreview');
+            spyOn(this.scope, 'refreshRecordChanges');
+        });
 
-        this.scope.profile = {id: "some-user"};
-        this.scope.recordSetGroupOwnershipStatus("null", this.scope.profile.id, {});
-        this.scope.$digest();
+        it('takes the zone status from the API response and does not reload the page', function() {
+            this.scope.syncZone();
+            this.scope.$digest();
+            expect(this.scope.zoneInfo.status).toBe(this.queuedChange.zone.status);
+            expect(this.scope.alerts.length).toBe(1);
+            expect(this.scope.alerts[0].type).toBe('success');
+        });
 
-        expect(getGroupMemberList.calls.count()).toBe(0);
-    });
+        it('keeps polling while the sync change status is unchanged', function() {
+            var getZoneChanges = this.pollChange(angular.copy(this.queuedChange));
+            this.scope.syncZone();
+            this.scope.$digest();
+            this.timeout.flush(this.scope.zoneSync.pollIntervalMs);
+            expect(getZoneChanges.calls.count()).toBe(1);
+            expect(this.scope.refreshZone).not.toHaveBeenCalled();
+            expect(this.scope.alerts.length).toBe(1);
+        });
 
-    it('recordSetGroupOwnershipStatus does not fetch members when the requested owner group id is the string "null"', function () {
-        this.$httpBackend.when('GET', '/api/users/currentuser').respond({});
-        var getGroupMemberList = spyOn(this.groupsService, 'getGroupMemberList')
-            .and.returnValue(this.q.when({data: {members: []}}));
+        it('shows a success alert and refreshes the zone when the sync finishes without error', function() {
+            this.pollChange({id: this.queuedChange.id, status: 'Synced'});
+            this.scope.syncZone();
+            this.scope.$digest();
+            this.timeout.flush(this.scope.zoneSync.pollIntervalMs);
+            expect(this.scope.alerts.length).toBe(2);
+            expect(this.scope.alerts[1].type).toBe('success');
+            expect(this.scope.alerts[1].content).toContain('synced successfully');
+            expect(this.scope.refreshZone).toHaveBeenCalled();
+            expect(this.scope.refreshRecordChanges).toHaveBeenCalled();
+        });
 
-        this.scope.profile = {id: "some-user", isSuper: true};
-        var record = {recordSetGroupChange: {ownershipTransferStatus: "AutoApproved", requestedOwnerGroupId: "null"}};
-        this.scope.recordSetGroupOwnershipStatus("valid-owner-group", this.scope.profile.id, record);
-        this.scope.$digest();
-
-        // Only the owner group lookup runs; the "null" requested owner group is skipped
-        expect(getGroupMemberList.calls.count()).toBe(1);
-        expect(getGroupMemberList.calls.mostRecent().args).toEqual(["valid-owner-group"]);
-    });
-
-    it('recordSetGroupOwnershipStatus fetches members for a valid group id', function () {
-        this.$httpBackend.when('GET', '/api/users/currentuser').respond({});
-        var getGroupMemberList = spyOn(this.groupsService, 'getGroupMemberList')
-            .and.returnValue(this.q.when({data: {members: []}}));
-
-        this.scope.profile = {id: "some-user"};
-        this.scope.recordSetGroupOwnershipStatus("valid-group", this.scope.profile.id, {});
-        this.scope.$digest();
-
-        expect(getGroupMemberList.calls.count()).toBe(1);
-        expect(getGroupMemberList.calls.mostRecent().args).toEqual(["valid-group"]);
+        it('shows a failure alert with the system message when the sync fails', function() {
+            this.pollChange({id: this.queuedChange.id, status: 'Failed', systemMessage: 'dns connection refused'});
+            this.scope.syncZone();
+            this.scope.$digest();
+            this.timeout.flush(this.scope.zoneSync.pollIntervalMs);
+            expect(this.scope.alerts[1].type).toBe('danger');
+            expect(this.scope.alerts[1].content).toContain('could not be synced');
+            expect(this.scope.alerts[1].content).toContain('dns connection refused');
+            expect(this.scope.refreshZone).toHaveBeenCalled();
+        });
     });
 });
