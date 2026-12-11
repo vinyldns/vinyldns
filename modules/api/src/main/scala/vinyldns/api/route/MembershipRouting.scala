@@ -74,7 +74,8 @@ class MembershipRoute(
             input.email,
             input.description,
             memberIds = (input.members ++ input.admins).map(_.id),
-            adminUserIds = input.admins.map(_.id)
+            adminUserIds = input.admins.map(_.id),
+            membershipAccessStatus = input.membershipAccessStatus
           )
           membershipService.createGroup(group, authPrincipal)
         } { group =>

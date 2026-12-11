@@ -39,7 +39,7 @@ import vinyldns.api.route.MembershipJsonProtocol.{CreateGroupInput, UpdateGroupI
 import vinyldns.core.TestMembershipData._
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.membership.LockStatus.LockStatus
-import vinyldns.core.domain.membership.{Group, LockStatus, MembershipAccessStatus}
+import vinyldns.core.domain.membership.{Group, LockStatus, MembershipAccess, MembershipAccessStatus}
 
 class MembershipRoutingSpec
     extends AnyWordSpec
@@ -90,9 +90,10 @@ class MembershipRoutingSpec
         Some("describe me"),
         Set(okUserId),
         Set(okUserId),
-        None
+        Some(MembershipAccessStatus(pendingReviewMember = Set(MembershipAccess(userId = dummyUser.id))))
       )
       val expected = GroupInfo(okGroup)
+      val groupCaptor = ArgumentCaptor.forClass(classOf[Group])
 
       doReturn(result(okGroup)).when(membershipService).createGroup(any[Group], any[AuthPrincipal])
 
@@ -108,6 +109,9 @@ class MembershipRoutingSpec
         result.members should contain theSameElementsAs expected.members
         result.admins should contain theSameElementsAs expected.admins
       }
+
+      verify(membershipService).createGroup(groupCaptor.capture(), any[AuthPrincipal])
+      groupCaptor.getValue.membershipAccessStatus shouldBe goodRequest.membershipAccessStatus
     }
 
     "return a 409 response when group already exists" in {
