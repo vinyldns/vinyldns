@@ -48,6 +48,7 @@ import vinyldns.core.domain.membership.{GroupChangeRepository, GroupRepository, 
 import vinyldns.core.domain.record._
 import vinyldns.core.domain.zone._
 import vinyldns.core.domain.zone.generate._
+import vinyldns.core.notifier.AllNotifiers
 
 import scala.concurrent.Await
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -166,7 +167,8 @@ class ZoneServiceIntegrationSpec
     mockGenerateZoneRepository,
     mock[GroupChangeRepository],
     recordSetRepo,
-    ValidEmailConfig(valid_domains = List("test.com"), 2)
+    ValidEmailConfig(valid_domains = List("test.com"), 2),
+    AllNotifiers(List.empty)
   )
 
   val bindZoneGenerationResponse: ZoneGenerationResponse =
