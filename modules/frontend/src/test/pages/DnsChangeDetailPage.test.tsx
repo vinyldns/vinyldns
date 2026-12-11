@@ -519,11 +519,11 @@ describe("<DnsChangeDetailPage /> Review actions (super/support only)", () => {
     const rejectBtn = screen.getByRole("button", { name: /^Reject$/i });
     await userEvent.click(rejectBtn);
     expect(rejectBatchChange).not.toHaveBeenCalled();
-    
+
     // Rejection requires a comment, so enter one
     const commentInput = screen.getByPlaceholderText("Add comments");
     await userEvent.type(commentInput, "Invalid change");
-    
+
     const confirm = await screen.findByRole("button", {
       name: /Confirm Rejection/i,
     });
@@ -764,4 +764,120 @@ describe("<DnsChangeDetailPage /> Owner Group tile", () => {
     await screen.findByText("DNS Change");
     expect(screen.queryByText("Owner Group")).not.toBeInTheDocument();
   });
+});
+
+describe("<DnsChangeDetailPage /> column sorting", () => {
+  const mk = (id: string, inputName: string, type: string, status: string) => ({
+    id,
+    changeType: "Add" as const,
+    inputName,
+    recordName: inputName.split(".")[0],
+    zoneName: "example.",
+    type,
+    ttl: 300,
+    status,
+    record: { address: "1.2.3.4" },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (
+      dnsChangeService.getBatchChange as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
+      data: makeBatch({
+        changes: [
+          mk("1", "bravo.example.", "TXT", "Failed"),
+          mk("2", "charlie.example.", "A", "Complete"),
+          mk("3", "alpha.example.", "CNAME", "Pending"),
+        ],
+      }),
+    });
+  });
+
+  const inputNames = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.querySelectorAll("td")[1]?.textContent);
+  const header = (name: RegExp) => screen.getByRole("columnheader", { name });
+  const arrow = (name: RegExp) => {
+    const cls = header(name).querySelector("i")?.className ?? "";
+    if (cls.includes("bi-arrow-up") && !cls.includes("down")) return "asc";
+    if (cls.includes("bi-arrow-down-up")) return "none";
+    if (cls.includes("bi-arrow-down")) return "desc";
+    return "none";
+  };
+
+  it("shows rows in original order until a column is clicked", async () => {
+    renderAt();
+    await screen.findByText("bravo.example.");
+    expect(inputNames()).toEqual([
+      "bravo.example.",
+      "charlie.example.",
+      "alpha.example.",
+    ]);
+    expect(arrow(/Input Name/)).toBe("none");
+  });
+
+  it("sorts ascending on first click and descending on second click", async () => {
+    renderAt();
+    await screen.findByText("bravo.example.");
+    await userEvent.click(header(/Input Name/));
+    expect(inputNames()).toEqual([
+      "alpha.example.",
+      "bravo.example.",
+      "charlie.example.",
+    ]);
+    expect(arrow(/Input Name/)).toBe("asc");
+
+    await userEvent.click(header(/Input Name/));
+    expect(inputNames()).toEqual([
+      "charlie.example.",
+      "bravo.example.",
+      "alpha.example.",
+    ]);
+    expect(arrow(/Input Name/)).toBe("desc");
+  });
+
+  it("switches to the new column and resets to ascending", async () => {
+    renderAt();
+    await screen.findByText("bravo.example.");
+    await userEvent.click(header(/Input Name/));
+    await userEvent.click(header(/Input Name/)); // now descending
+    await userEvent.click(header(/Record Type/));
+
+    // Record Type ascending: A, CNAME, TXT
+    expect(inputNames()).toEqual([
+      "charlie.example.",
+      "alpha.example.",
+      "bravo.example.",
+    ]);
+    expect(arrow(/Record Type/)).toBe("asc");
+    expect(arrow(/Input Name/)).toBe("none");
+  });
+
+  it("sorts by Status", async () => {
+    renderAt();
+    await screen.findByText("bravo.example.");
+    await userEvent.click(header(/Status/));
+    // Complete, Failed, Pending
+    expect(inputNames()).toEqual([
+      "charlie.example.",
+      "bravo.example.",
+      "alpha.example.",
+    ]);
+  });
+
+  it.each(["Change Type", "Recordset Name", "Zone Name"])(
+    "makes the %s column sortable",
+    async (label) => {
+      renderAt();
+      await screen.findByText("bravo.example.");
+      const th = header(new RegExp(label));
+      await userEvent.click(th);
+      expect(arrow(new RegExp(label))).toBe("asc");
+      await userEvent.click(th);
+      expect(arrow(new RegExp(label))).toBe("desc");
+    },
+  );
 });
