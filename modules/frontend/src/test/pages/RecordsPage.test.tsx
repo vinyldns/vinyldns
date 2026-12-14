@@ -70,11 +70,15 @@ function recordRow(overrides: Record<string, unknown> = {}) {
 }
 
 /** Helper: make the listRecordSetData mock return a fixed set of rows. */
-function mockRecords(rows: ReturnType<typeof recordRow>[], nextId?: string) {
+function mockRecords(
+  rows: ReturnType<typeof recordRow>[],
+  nextId?: string,
+  totalCount?: number,
+) {
   (
     recordsService.listRecordSetData as ReturnType<typeof vi.fn>
   ).mockResolvedValue({
-    data: { recordSets: rows, nextId },
+    data: { recordSets: rows, nextId, totalCount },
   });
 }
 
@@ -126,6 +130,55 @@ describe("<RecordsPage /> (Global RecordSet Search)", () => {
     const input = await screen.findByPlaceholderText(/Search by FQDN/i);
     await userEvent.type(input, "host{Enter}");
     expect(await screen.findByText("host.example.com.")).toBeInTheDocument();
+  });
+});
+
+describe("<RecordsPage /> match count", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (
+      recordsService.getRecordSuggestions as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({ data: { recordSets: [] } });
+    (groupsService.getGroups as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { groups: [] },
+    });
+  });
+
+  async function search() {
+    renderWithProviders(<RecordsPage />);
+    const input = await screen.findByPlaceholderText(/Search by FQDN/i);
+    await userEvent.type(input, "host{Enter}");
+  }
+
+  it("shows plural matches and the page indicator", async () => {
+    mockRecords([recordRow()], "n1", 250);
+    await search();
+    expect(await screen.findByText("250 matches found")).toBeInTheDocument();
+    expect(screen.getByText("[Page 1 / 3]")).toBeInTheDocument();
+  });
+
+  it("uses the singular form for one match and hides the page indicator", async () => {
+    mockRecords([recordRow()], undefined, 1);
+    await search();
+    expect(await screen.findByText("1 match found")).toBeInTheDocument();
+    expect(screen.queryByText(/\[Page/)).not.toBeInTheDocument();
+  });
+
+  it("hides the summary when the API returns no totalCount", async () => {
+    mockRecords([recordRow()]);
+    await search();
+    await screen.findByText("host.example.com.");
+    expect(
+      screen.queryByTestId("records-match-summary"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not show the summary before a search", async () => {
+    renderWithProviders(<RecordsPage />);
+    await screen.findByPlaceholderText(/Search by FQDN/i);
+    expect(
+      screen.queryByTestId("records-match-summary"),
+    ).not.toBeInTheDocument();
   });
 });
 

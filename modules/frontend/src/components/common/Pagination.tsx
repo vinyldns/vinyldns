@@ -24,6 +24,7 @@ interface PaginationProps {
   panelTitle?: string;
   rangeLabel?: string;
   totalCount?: number;
+  className?: string;
 }
 
 interface PaginatedSectionProps extends PaginationProps {
@@ -61,6 +62,7 @@ export function Pagination({
   panelTitle,
   rangeLabel,
   totalCount,
+  className = "",
 }: PaginationProps) {
   const label = rangeLabel ?? panelTitle;
   // Build the displayed label — append " of <total>" when a totalCount is given.
@@ -72,7 +74,7 @@ export function Pagination({
 
   return (
     <div
-      className="d-flex justify-content-end align-items-center gap-2 my-2"
+      className={`d-flex justify-content-end align-items-center gap-2 my-2 ${className}`.trim()}
       style={{ minHeight: 32 }}
     >
       {prevEnabled && (

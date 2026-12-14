@@ -81,8 +81,18 @@ export function usePaging(initialMaxItems = 100, initialState?: PagingState) {
     }));
   }, []);
 
-  const getPanelTitle = () =>
-    paging.pageNum > 0 ? `[Page ${paging.pageNum + 1}]` : "";
+  /**
+   * Without a totalCount: "[Page N]" from page 2 onwards.
+   * With a totalCount: "[Page N / Total]", hidden when everything fits on one page.
+   */
+  const getPanelTitle = (totalCount?: number | null) => {
+    const page = paging.pageNum + 1;
+    if (!totalCount || !paging.maxItems) {
+      return paging.pageNum > 0 ? `[Page ${page}]` : "";
+    }
+    const totalPages = Math.ceil(totalCount / paging.maxItems);
+    return totalPages > 1 ? `[Page ${page} / ${totalPages}]` : "";
+  };
 
   return {
     paging,
