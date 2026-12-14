@@ -24,10 +24,14 @@ import { buildZone, buildRecordSet } from "../fixtures/testData";
 
 const recordsHook = vi.hoisted(() => ({
   current: {} as Record<string, unknown>,
+  zoneIds: [] as string[],
 }));
 
 vi.mock("../../hooks/useRecords", () => ({
-  useZoneRecords: () => recordsHook.current,
+  useZoneRecords: (zoneId: string) => {
+    recordsHook.zoneIds.push(zoneId);
+    return recordsHook.current;
+  },
 }));
 
 vi.mock("../../contexts/ProfileContext", () => ({
@@ -74,8 +78,12 @@ vi.mock("../../services/api", () => ({
 }));
 
 import { zonesService } from "../../services/zonesService";
+import { recordsService } from "../../services/recordsService";
 const mockZones = zonesService as unknown as {
   getZone: ReturnType<typeof vi.fn>;
+};
+const mockRecords = recordsService as unknown as {
+  getRecordSetChanges: ReturnType<typeof vi.fn>;
 };
 
 function baseRecordsHook(overrides: Record<string, unknown> = {}) {
@@ -101,6 +109,7 @@ function baseRecordsHook(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  recordsHook.zoneIds = [];
   recordsHook.current = baseRecordsHook();
   mockZones.getZone.mockResolvedValue({
     data: { zone: buildZone({ id: "zone-id-1", name: "example.com." }) },
@@ -152,5 +161,26 @@ describe("<ZoneDetailPage />", () => {
     mockZones.getZone.mockResolvedValue({ data: { zone: null } });
     renderPage();
     expect(await screen.findByText("Zone not found.")).toBeInTheDocument();
+  });
+
+  it("does not request records or record changes when the zone request fails", async () => {
+    mockZones.getZone.mockRejectedValue({ response: { status: 404 } });
+    renderPage();
+    expect(await screen.findByText("Zone not found.")).toBeInTheDocument();
+
+    expect(mockRecords.getRecordSetChanges).not.toHaveBeenCalled();
+    expect(recordsHook.zoneIds.every((zoneId) => zoneId === "")).toBe(true);
+  });
+
+  it("requests records and record changes once the zone has loaded", async () => {
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { name: "example.com." }),
+    ).toBeInTheDocument();
+
+    expect(mockRecords.getRecordSetChanges).toHaveBeenCalled();
+    expect(recordsHook.zoneIds[recordsHook.zoneIds.length - 1]).toBe(
+      "zone-id-1",
+    );
   });
 });
