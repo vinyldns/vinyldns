@@ -98,6 +98,28 @@ describe("useDnsChanges", () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false));
       expect(result.current.nextPageEnabled).toBe(false);
     });
+
+    it("forwards groupName while keeping userName undefined", async () => {
+      const { result } = renderHook(
+        () => useDnsChanges(true, undefined, undefined, "DNS Operations"),
+        { wrapper: makeWrapper() },
+      );
+
+      await waitFor(() =>
+        expect(mockService.getBatchChanges).toHaveBeenCalled(),
+      );
+      expect(mockService.getBatchChanges).toHaveBeenLastCalledWith(
+        100,
+        undefined,
+        true,
+        undefined,
+        undefined,
+        "DNS Operations",
+        undefined,
+        undefined,
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+    });
   });
 
   describe("createBatchChange", () => {
