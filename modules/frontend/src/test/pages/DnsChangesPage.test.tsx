@@ -345,6 +345,87 @@ describe("<DnsChangesPage /> All Requests tab (super user)", () => {
     );
     expect(hadIgnoreAccess).toBe(true);
   });
+
+  it("only shows group search in All Requests and switches the search target", async () => {
+    renderWithProviders(<DnsChangesPage />);
+
+    expect(
+      screen.queryByRole("checkbox", { name: /Search by group/i }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /All Requests/i }),
+    );
+
+    const input = await screen.findByPlaceholderText("Search by username");
+    const groupToggle = screen.getByRole("checkbox", {
+      name: /Search by group/i,
+    });
+    await userEvent.type(input, "DNS Operations");
+    await userEvent.click(groupToggle);
+
+    expect(screen.getByPlaceholderText("Search by group")).toHaveValue(
+      "DNS Operations",
+    );
+    await waitFor(() => {
+      const calls = (
+        dnsChangeService.getBatchChanges as ReturnType<typeof vi.fn>
+      ).mock.calls;
+      expect(
+        calls.some(
+          (call) => call[4] === undefined && call[5] === "DNS Operations",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("sends submitter text as userName before group search is enabled", async () => {
+    renderWithProviders(<DnsChangesPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /All Requests/i }),
+    );
+    await userEvent.type(
+      await screen.findByPlaceholderText("Search by username"),
+      "alice",
+    );
+
+    await waitFor(() => {
+      const calls = (
+        dnsChangeService.getBatchChanges as ReturnType<typeof vi.fn>
+      ).mock.calls;
+      expect(
+        calls.some((call) => call[4] === "alice" && call[5] === undefined),
+      ).toBe(true);
+    });
+  });
+
+  it("resets the search back to submitter mode when group search is disabled", async () => {
+    renderWithProviders(<DnsChangesPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /All Requests/i }),
+    );
+    const groupToggle = await screen.findByRole("checkbox", {
+      name: /Search by group/i,
+    });
+    await userEvent.click(groupToggle);
+    await userEvent.type(
+      screen.getByPlaceholderText("Search by group"),
+      "platform",
+    );
+    await userEvent.click(groupToggle);
+
+    expect(screen.getByPlaceholderText("Search by username")).toHaveValue(
+      "platform",
+    );
+    await waitFor(() => {
+      const calls = (
+        dnsChangeService.getBatchChanges as ReturnType<typeof vi.fn>
+      ).mock.calls;
+      expect(
+        calls.some((call) => call[4] === "platform" && call[5] === undefined),
+      ).toBe(true);
+    });
+  });
 });
 
 describe("<DnsChangesPage /> filters", () => {

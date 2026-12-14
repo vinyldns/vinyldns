@@ -55,8 +55,11 @@ export function DnsChangesPage() {
   );
   const ignoreAccess = activeTab === "all";
 
-  const [submitterName, setSubmitterName] = useState("");
+  const [searchName, setSearchName] = useState("");
+  const [searchByGroup, setSearchByGroup] = useState(false);
   const [approvalStatus, setApprovalStatus] = useState("");
+  const submitterName = searchByGroup ? undefined : searchName;
+  const groupName = searchByGroup ? searchName : undefined;
 
   // ── Toolbar visibility ───────────────────────────────────────────────────
   const [showCards, setShowCards] = useState(true);
@@ -84,10 +87,12 @@ export function DnsChangesPage() {
     pageSizes,
     currentPage,
     paging,
+    resetPaging,
   } = useDnsChanges(
     ignoreAccess,
     ignoreAccess ? submitterName || undefined : undefined,
     approvalStatus || undefined,
+    ignoreAccess ? groupName || undefined : undefined,
     undefined,
     undefined,
     savedState?.paging,
@@ -283,26 +288,54 @@ export function DnsChangesPage() {
                   }}
                 >
                   <span className="input-group-text border-0 bg-transparent pe-1">
-                    <i className="bi bi-person text-muted" />
+                    <i
+                      className={`bi ${searchByGroup ? "bi-people" : "bi-person"} text-muted`}
+                    />
                   </span>
                   <input
                     type="text"
                     className="form-control border-0 ps-0 shadow-none bg-transparent"
-                    placeholder="Search by username"
-                    value={submitterName}
-                    onChange={(e) => setSubmitterName(e.target.value)}
+                    placeholder={
+                      searchByGroup ? "Search by group" : "Search by username"
+                    }
+                    value={searchName}
+                    onChange={(e) => {
+                      setSearchName(e.target.value);
+                      resetPaging();
+                    }}
                   />
-                  {submitterName && (
+                  {searchName && (
                     <button
                       type="button"
                       className="input-group-text border-0 bg-transparent pe-1"
                       style={{ cursor: "pointer" }}
-                      onClick={() => setSubmitterName("")}
+                      onClick={() => {
+                        setSearchName("");
+                        resetPaging();
+                      }}
                     >
                       <i className="bi bi-x text-muted" />
                     </button>
                   )}
                 </div>
+              )}
+
+              {ignoreAccess && (
+                <label
+                  className="form-check d-flex align-items-center gap-2 mb-0"
+                  style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}
+                >
+                  <input
+                    type="checkbox"
+                    className="form-check-input mt-0"
+                    checked={searchByGroup}
+                    onChange={(e) => {
+                      setSearchByGroup(e.target.checked);
+                      resetPaging();
+                    }}
+                  />
+                  <span className="form-check-label">Search by group</span>
+                </label>
               )}
 
               <button

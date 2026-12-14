@@ -48,7 +48,7 @@ export const dnsChangeService = {
    *
    * When `ignoreAccess` is true the API returns changes from all users, not
    * just the authenticated user — this is the "All Requests" admin view.
-   * The optional `userName`, `approvalStatus`, and date-range params are
+   * The optional `userName`, `groupName`, `approvalStatus`, and date-range params are
    * only meaningful in that context; passing them on the "My Requests" view
    * has no effect but wastes cache space, so callers should omit them.
    */
@@ -58,6 +58,7 @@ export const dnsChangeService = {
     ignoreAccess?: boolean,
     approvalStatus?: string,
     userName?: string,
+    groupName?: string,
     dateTimeRangeStart?: string,
     dateTimeRangeEnd?: string,
   ) {
@@ -67,6 +68,7 @@ export const dnsChangeService = {
       ignoreAccess,
       approvalStatus: approvalStatus || undefined,
       userName: userName || undefined,
+      groupName: groupName || undefined,
       dateTimeRangeStart: dateTimeRangeStart || undefined,
       dateTimeRangeEnd: dateTimeRangeEnd || undefined,
     };

@@ -39,7 +39,7 @@ const APPROVE_OUTSTANDING_ISSUES_MSG =
  * The hook is parameterized rather than split into separate hooks so the same
  * logic serves both the scoped "My Requests" view and the admin "All Requests"
  * view. `ignoreAccess` toggles the API's access control bypass, and the
- * optional filters (userName, approvalStatus, dates) are only forwarded when
+ * optional filters (userName, groupName, approvalStatus, dates) are only forwarded when
  * `ignoreAccess` is true — the caller is responsible for this gating.
  *
  * All filter values are included in the React Query key so changing any filter
@@ -49,6 +49,7 @@ export function useDnsChanges(
   ignoreAccess = false,
   userName?: string,
   approvalStatus?: string,
+  groupName?: string,
   dateTimeRangeStart?: string,
   dateTimeRangeEnd?: string,
   initialPaging?: import("../types/common").PagingState,
@@ -62,6 +63,7 @@ export function useDnsChanges(
     currentPage,
     prevPageEnabled,
     getPanelTitle,
+    resetPaging,
   } = usePaging(100, initialPaging);
   const { addAlert } = useAlerts();
   const queryClient = useQueryClient();
@@ -74,6 +76,7 @@ export function useDnsChanges(
       paging.next,
       userName,
       approvalStatus,
+      groupName,
       dateTimeRangeStart,
       dateTimeRangeEnd,
     ],
@@ -84,6 +87,7 @@ export function useDnsChanges(
         ignoreAccess,
         approvalStatus,
         userName,
+        groupName,
         dateTimeRangeStart,
         dateTimeRangeEnd,
       );
@@ -227,6 +231,7 @@ export function useDnsChanges(
     pageSizes,
     currentPage,
     paging,
+    resetPaging,
     createBatchChange: createMutation.mutate,
     cancelBatchChange: cancelMutation.mutate,
     approveBatchChange: approveMutation.mutate,

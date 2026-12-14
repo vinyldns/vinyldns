@@ -119,6 +119,7 @@ describe("dnsChangeService", () => {
       const [url] = mockApi.get.mock.calls[0];
       expect(url).not.toContain("approvalStatus");
       expect(url).not.toContain("userName");
+      expect(url).not.toContain("groupName");
     });
 
     it("includes review filters when populated", () => {
@@ -129,6 +130,7 @@ describe("dnsChangeService", () => {
         true,
         "PendingReview",
         "fbaggins",
+        undefined,
         "2024-01-01",
         "2024-02-01",
       );
@@ -137,6 +139,21 @@ describe("dnsChangeService", () => {
       expect(url).toContain("userName=fbaggins");
       expect(url).toContain("dateTimeRangeStart=2024-01-01");
       expect(url).toContain("dateTimeRangeEnd=2024-02-01");
+    });
+
+    it("includes a group name when searching by group", () => {
+      mockApi.get.mockResolvedValueOnce({ data: { batchChanges: [] } });
+      dnsChangeService.getBatchChanges(
+        50,
+        undefined,
+        true,
+        undefined,
+        undefined,
+        "DNS Operations",
+      );
+      const [url] = mockApi.get.mock.calls[0];
+      expect(url).toContain("groupName=DNS Operations");
+      expect(url).not.toContain("userName");
     });
   });
 
