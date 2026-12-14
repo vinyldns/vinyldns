@@ -265,7 +265,15 @@ export function useZoneRecords(zoneId: string) {
   );
 
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["zone-recordsets", zoneId, nameFilter, typeFilter, paging.next],
+    queryKey: [
+      "zone-recordsets",
+      zoneId,
+      nameFilter,
+      typeFilter,
+      nameSort,
+      recordTypeSort,
+      paging.next,
+    ],
     queryFn: async () => {
       const res = await recordsService.listRecordSetsByZone(
         zoneId,
