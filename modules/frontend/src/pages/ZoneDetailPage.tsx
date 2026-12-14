@@ -373,7 +373,7 @@ export function ZoneDetailPage() {
     isCreatePending,
     isUpdatePending,
     isDeletePending,
-  } = useZoneRecords(id);
+  } = useZoneRecords(zoneData ? id : ""); // held until the zone loads, so a missing zone fails once
 
   // Update the available type list only when no type filter is active (unfiltered results).
   // This prevents the dropdown from losing types like SOA when NS is selected.
@@ -810,7 +810,7 @@ export function ZoneDetailPage() {
       );
       return res.data;
     },
-    enabled: Boolean(id),
+    enabled: Boolean(id) && Boolean(zoneData),
   });
 
   const recentRcNextEnabled = Boolean(recentRcData?.nextId);
