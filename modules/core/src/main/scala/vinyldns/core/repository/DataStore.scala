@@ -25,6 +25,7 @@ import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.RepositoryName.RepositoryName
 import vinyldns.core.health.HealthCheck.HealthCheck
 import vinyldns.core.task.TaskRepository
+import vinyldns.core.queue.CommandExecutionRepository
 
 import scala.reflect.ClassTag
 
@@ -49,6 +50,7 @@ object DataStore {
       userChangeRepository: Option[UserChangeRepository] = None,
       taskRepository: Option[TaskRepository] = None,
       generateZoneRepository: Option[GenerateZoneRepository] = None,
+      commandExecutionRepository: Option[CommandExecutionRepository] = None
   ): DataStore =
     new DataStore(
       userRepository,
@@ -63,7 +65,8 @@ object DataStore {
       batchChangeRepository,
       userChangeRepository,
       taskRepository,
-      generateZoneRepository
+      generateZoneRepository,
+      commandExecutionRepository
     )
 }
 
@@ -80,7 +83,8 @@ class DataStore(
     batchChangeRepository: Option[BatchChangeRepository] = None,
     userChangeRepository: Option[UserChangeRepository] = None,
     taskRepository: Option[TaskRepository] = None,
-    generateZoneRepository: Option[GenerateZoneRepository] = None
+    generateZoneRepository: Option[GenerateZoneRepository] = None,
+    commandExecutionRepository: Option[CommandExecutionRepository] = None
 ) {
 
   lazy val dataStoreMap: Map[RepositoryName, Repository] =
@@ -97,7 +101,8 @@ class DataStore(
       batchChangeRepository.map(RepositoryName.batchChange -> _),
       userChangeRepository.map(RepositoryName.userChange -> _),
       taskRepository.map(RepositoryName.task -> _),
-      generateZoneRepository.map(RepositoryName.generateZone -> _)
+      generateZoneRepository.map(RepositoryName.generateZone -> _),
+      commandExecutionRepository.map(RepositoryName.commandExecution -> _)
     ).flatten.toMap
 
   def keys: Set[RepositoryName] = dataStoreMap.keySet

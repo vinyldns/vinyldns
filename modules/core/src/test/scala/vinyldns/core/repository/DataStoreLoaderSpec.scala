@@ -55,10 +55,12 @@ class DataStoreLoaderSpec
     enabled,
     enabled,
     enabled,
-    enabled
+    enabled,
+    commandExecution = enabled
   )
 
   val allDisabledReposConfig = RepositoriesConfig(
+    None,
     None,
     None,
     None,
