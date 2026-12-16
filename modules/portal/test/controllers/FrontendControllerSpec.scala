@@ -46,7 +46,9 @@ class FrontendControllerSpec extends Specification with Mockito with TestApplica
   val mockOidcAuthenticator: OidcAuthenticator = mock[OidcAuthenticator]
   val enabledOidcAuthenticator: OidcAuthenticator = mock[OidcAuthenticator]
   enabledOidcAuthenticator.oidcEnabled.returns(true)
-  enabledOidcAuthenticator.getCodeCall(anyString).returns(Uri("http://test.com"))
+  enabledOidcAuthenticator.generateState().returns("test-state")
+  enabledOidcAuthenticator.generateNonce().returns("test-nonce")
+  enabledOidcAuthenticator.getCodeCall(anyString, anyString, anyString).returns(Uri("http://test.com"))
   enabledOidcAuthenticator.oidcLogoutUrl.returns("http://logout-test.com")
   enabledOidcAuthenticator.getValidUsernameFromToken(any[String]).returns(Some("test"))
 
@@ -317,6 +319,8 @@ class FrontendControllerSpec extends Specification with Mockito with TestApplica
 
           status(result) must equalTo(302)
           headers(result) must contain("Location" -> "http://test.com")
+          session(result).get("oidc_state") must beSome("test-state")
+          session(result).get("oidc_nonce") must beSome("test-nonce")
         }
         "redirect to the index page when a user is logged in" in new WithApplication(app) {
           val result =

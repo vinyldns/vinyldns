@@ -17,7 +17,10 @@
 package controllers
 
 import actions.{LegacySecuritySupport, SecuritySupport}
+import cats.data.EitherT
 import cats.effect.IO
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.oauth2.sdk.AuthorizationCode
 import controllers.VinylDNS.Alert
 import mockws.MockWS
 import org.junit.runner._
@@ -35,7 +38,7 @@ import vinyldns.core.crypto.{CryptoAlgebra, NoOpCrypto}
 import vinyldns.core.domain.membership._
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.Future
+import scala.concurrent.{ExecutionContext, Future}
 
 /* these verbs are renamed to avoid collisions with the verb identifiers in the standard values library file */
 
@@ -3146,6 +3149,157 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         contentAsString(result) must beEqualTo(
           s"User account for `${lockedFrodoUser.userName}` is locked."
         )
+      }
+    }
+
+    ".setOidcSession" should {
+      val loginId = "test-login-id"
+      val nonce = "test-nonce"
+      val state = "test-state"
+
+      "set only the id token in the session and drop the oidc state and nonce on success" in new WithApplication(
+        app
+      ) {
+        val claims = new JWTClaimsSet.Builder().subject(frodoUser.userName).build()
+        val mockOidcAuth = mock[OidcAuthenticator]
+
+        mockOidcAuth
+          .getCodeFromAuthResponse(any[RequestHeader], any[String])
+          .returns(Right(new AuthorizationCode("test-code")))
+        mockOidcAuth
+          .oidcCallback(any[AuthorizationCode], any[String], any[String])(any[ExecutionContext])
+          .returns(EitherT.rightT[IO, OidcAuthenticator.ErrorResponse](claims))
+        mockOidcAuth
+          .getUserFromClaims(any[JWTClaimsSet])
+          .returns(
+            Right(OidcAuthenticator.OidcUserDetails(frodoUser.userName, None, None, None))
+          )
+
+        val client = mock[WSClient]
+        val underTest = TestVinylDNS(
+          config,
+          authenticator,
+          mockUserAccessor,
+          client,
+          components,
+          crypto,
+          mockOidcAuth
+        )
+
+        val result = underTest.setOidcSession(loginId)(
+          FakeRequest(GET, s"/set-oidc-session/$loginId?state=$state&code=test-code")
+            .withSession("oidc_state" -> state, "oidc_nonce" -> nonce)
+        )
+
+        status(result) mustEqual SEE_OTHER
+        val resultSession = session(result)
+        resultSession.get(VinylDNS.ID_TOKEN) must beSome(claims.toString)
+        resultSession.get("oidc_state") must beNone
+        resultSession.get("oidc_nonce") must beNone
+        there.was(one(mockOidcAuth).oidcCallback(any[AuthorizationCode], any[String], org.mockito.ArgumentMatchers.eq(nonce))(any[ExecutionContext]))
+      }
+
+      "delegate state validation to authenticator and handle mismatch error" in new WithApplication(
+        app
+      ) {
+        val mockOidcAuth = mock[OidcAuthenticator]
+
+        mockOidcAuth
+          .getCodeFromAuthResponse(any[RequestHeader], any[String])
+          .returns(Left(OidcAuthenticator.ErrorResponse(400, "Invalid OIDC state")))
+
+        val client = mock[WSClient]
+        val underTest = TestVinylDNS(
+          config,
+          authenticator,
+          mockUserAccessor,
+          client,
+          components,
+          crypto,
+          mockOidcAuth
+        )
+
+        val result = underTest.setOidcSession(loginId)(
+          FakeRequest(GET, s"/set-oidc-session/$loginId?state=wrong-state&code=test-code")
+            .withSession("oidc_state" -> state, "oidc_nonce" -> nonce)
+        )
+
+        status(result) mustEqual 500
+        contentAsString(result) must contain("There was an issue when logging in")
+      }
+
+      "return an error when state is missing from session" in new WithApplication(app) {
+        val mockOidcAuth = mock[OidcAuthenticator]
+
+        val client = mock[WSClient]
+        val underTest = TestVinylDNS(
+          config,
+          authenticator,
+          mockUserAccessor,
+          client,
+          components,
+          crypto,
+          mockOidcAuth
+        )
+
+        val result = underTest.setOidcSession(loginId)(
+          FakeRequest(GET, s"/set-oidc-session/$loginId?state=$state&code=test-code")
+            .withSession("oidc_nonce" -> nonce)
+        )
+
+        status(result) mustEqual 500
+        contentAsString(result) must contain("There was an issue when logging in")
+      }
+
+      "return an error when nonce is missing from session before validating the callback" in new WithApplication(app) {
+        val mockOidcAuth = mock[OidcAuthenticator]
+        val client = mock[WSClient]
+        val underTest = TestVinylDNS(
+          config,
+          authenticator,
+          mockUserAccessor,
+          client,
+          components,
+          crypto,
+          mockOidcAuth
+        )
+
+        val result = underTest.setOidcSession(loginId)(
+          FakeRequest(GET, s"/set-oidc-session/$loginId?state=$state&code=test-code")
+            .withSession("oidc_state" -> state)
+        )
+
+        status(result) mustEqual 500
+        contentAsString(result) must contain("There was an issue when logging in")
+        org.mockito.Mockito
+          .verify(mockOidcAuth, org.mockito.Mockito.never())
+          .getCodeFromAuthResponse(any[RequestHeader], any[String])
+      }
+
+      "return an error when callback is missing state" in new WithApplication(app) {
+        val mockOidcAuth = mock[OidcAuthenticator]
+        mockOidcAuth.getCodeFromAuthResponse(any[RequestHeader], any[String])
+          .returns(Left(OidcAuthenticator.ErrorResponse(400, "Missing OIDC state in callback")))
+
+        val client = mock[WSClient]
+        val underTest =
+          TestVinylDNS(
+            config,
+            authenticator,
+            mockUserAccessor,
+            client,
+            components,
+            crypto,
+            mockOidcAuth
+          )
+
+        val result = underTest.setOidcSession(loginId)(
+          FakeRequest(GET, s"/set-oidc-session/$loginId?code=test-code")
+            .withSession("oidc_state" -> state, "oidc_nonce" -> nonce)
+        )
+
+        status(result) mustEqual 500
+        contentAsString(result) must contain("There was an issue when logging in")
       }
     }
   }
