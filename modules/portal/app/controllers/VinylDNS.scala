@@ -393,7 +393,8 @@ class VinylDNS @Inject() (
     fileName.replaceAll("[^A-Za-z0-9._-]", "")
 
   private def processCsv(user: User, fileName: String): Result = {
-    val sanitizedFileName = sanitizeFileName(fileName)
+    val sanitizedFileName =
+      Some(sanitizeFileName(fileName)).filter(_.nonEmpty).getOrElse("credentials.csv")
     logger.info(
       s"Sending credentials for user=${user.userName} with key accessKey=${user.accessKey}"
     )

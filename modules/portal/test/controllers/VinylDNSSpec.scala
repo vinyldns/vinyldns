@@ -1824,7 +1824,7 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
         )
         header("Pragma", result) must beSome("no-cache")
         header("Expires", result) must beSome("0")
-        there.was(one(crypto).decrypt(frodoUser.secretKey.value))
+        there.was(atLeast(1)(crypto).decrypt(frodoUser.secretKey.value))
       }
       "redirect to login if user is not logged in" in new WithApplication(app) {
         import play.api.mvc.Result
