@@ -108,7 +108,7 @@ Zone Connection specifies the connection information to the backend DNS server.
 | primaryServer | string | The IP address or host that is connected to.  This can take a port as well `127.0.0.1:5300`.  If no port is specified, 53 will be assumed.                                                                                                                   |
 | keyName       | string | The name of the DNS key that has access to the DNS server and zone.  **Note:** For the transfer connection, the key must be given *allow-transfer* access to the zone.  For the primary connection, the key must be given *allow-update* access to the zone. |
 | name          | string | A user identifier for the connection.                                                                                                                                                                                                                        |
-| key           | string | The TSIG secret key used to sign requests when communicating with the primary server.  **Note:** The key is never returned by the API; responses show `********`. When updating a zone, send `********` to keep the stored key, or a new value to replace it.                                 |
+| key           | string | The TSIG secret key used to sign requests when communicating with the primary server.  **Note:** The key is never returned by the API; responses show `********`. `********` is reserved and cannot be used as an actual key. On update, sending `********` keeps the stored key, even if `keyName`, `primaryServer` or `algorithm` change, so re-enter the key when changing those. If there is no stored key to keep, the update is rejected. |
 
 #### ZONE CONNECTION EXAMPLE <a id="zone-conn-example"></a>
 
