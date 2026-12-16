@@ -1199,6 +1199,7 @@ class ZoneRoutingSpec
 
     "pass the redaction sentinel through to the service without encrypting it" in {
       post(connectionOk) ~> zoneRoute ~> check {
+        status shouldBe Accepted
         val received = TestZoneService.lastCreateInput.get
         received.connection.get.key.value shouldBe Encryption.RedactedKey
         received.transferConnection.get.key.value shouldBe Encryption.RedactedKey
@@ -1810,6 +1811,17 @@ class ZoneRoutingSpec
         HttpEntity(ContentTypes.`application/json`, zoneJson(connectionOk))
       ) ~> zoneRoute ~> check {
         status shouldBe Accepted
+      }
+    }
+
+    "pass the redaction sentinel through to the service without encrypting it on update" in {
+      Put(s"/zones/${connectionOk.id}").withEntity(
+        HttpEntity(ContentTypes.`application/json`, zoneJson(connectionOk))
+      ) ~> zoneRoute ~> check {
+        status shouldBe Accepted
+        val received = TestZoneService.lastUpdateInput.get
+        received.connection.get.key.value shouldBe Encryption.RedactedKey
+        received.transferConnection.get.key.value shouldBe Encryption.RedactedKey
       }
     }
 

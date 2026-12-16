@@ -277,6 +277,7 @@ trait DnsJsonProtocol extends JsonValidation {
         case _ => "Unsupported type for zone connection key, must be a string".invalidNel
       }
 
+    // Writes the raw value; redaction belongs in the serializer of whatever contains the key
     override def toJson(a: Encrypted): JValue = JString(a.value)
   }
 

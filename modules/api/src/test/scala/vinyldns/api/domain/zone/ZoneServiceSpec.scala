@@ -209,7 +209,7 @@ class ZoneServiceSpec
       resultChange.changeType shouldBe ZoneChangeType.Create
     }
 
-    "return an InvalidRequest when the connection key is the redacted sentinel" in {
+    "reject a redacted connection key on create as a custom connection" in {
       doReturn(IO.pure(None)).when(mockZoneRepo).getZoneByName(anyString)
 
       val redacted = okZone.connection.get
@@ -218,17 +218,7 @@ class ZoneServiceSpec
       val error = underTest.connectToZone(newZone, okAuth).value.unsafeRunSync().swap.toOption.get
 
       error shouldBe an[InvalidRequest]
-    }
-
-    "return an InvalidRequest when the transfer connection key is the redacted sentinel" in {
-      doReturn(IO.pure(None)).when(mockZoneRepo).getZoneByName(anyString)
-
-      val redacted = okZone.connection.get
-        .copy(key = Encrypted(Encryption.RedactedKey))
-      val newZone = createZoneAuthorized.copy(transferConnection = Some(redacted))
-      val error = underTest.connectToZone(newZone, okAuth).value.unsafeRunSync().swap.toOption.get
-
-      error shouldBe an[InvalidRequest]
+      error.getMessage should include("Custom zone connections are not supported")
     }
 
     "return a NotAuthorizedError when zone recurrence schedule is set by a non-superuser" in {
@@ -549,6 +539,7 @@ class ZoneServiceSpec
 
       val error = underTest.updateZone(newZone, okAuth).value.unsafeRunSync().swap.toOption.get
       error shouldBe an[InvalidRequest]
+      error.getMessage should include("transferConnection key")
     }
 
     "validate connection and fail if changed to bad" in {

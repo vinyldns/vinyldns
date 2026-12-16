@@ -120,11 +120,11 @@ class ZoneValidations(syncDelayMillis: Int) {
 
   // The redacted key means "keep the stored key"; reject it when there is none to keep.
   def connectionKeyNotRedacted(zone: Zone): Either[Throwable, Unit] =
-    ensuring(
-      InvalidRequest("Zone connection key must be provided and cannot be the redacted value.")
-    ) {
-      !List(zone.connection, zone.transferConnection).flatten
-        .exists(c => Encryption.isRedacted(c.key))
+    List("connection" -> zone.connection, "transferConnection" -> zone.transferConnection)
+      .collectFirst { case (field, Some(c)) if Encryption.isRedacted(c.key) => field } match {
+      case Some(field) =>
+        InvalidRequest(s"Zone $field key must be provided and cannot be the redacted value.").asLeft
+      case None => Right(())
     }
 
   def validateProvider(

@@ -88,6 +88,40 @@ class ZoneSpec extends AnyWordSpec with Matchers {
 
       result.connection.get.key shouldBe existing.connection.get.key
     }
+    "preserve the stored transfer connection key when update sends the redacted sentinel" in {
+      val existing = zoneActive.copy(transferConnection = zoneActive.connection)
+      val redacted = existing.transferConnection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = None,
+        transferConnection = Some(redacted),
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      result.transferConnection.get.key shouldBe existing.transferConnection.get.key
+    }
+    "leave the redacted sentinel in place when there is no stored connection to keep" in {
+      val existing = zoneActive.copy(connection = None, transferConnection = None)
+      val redacted = zoneActive.connection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = Some(redacted),
+        transferConnection = Some(redacted),
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      // ZoneService rejects this afterwards via connectionKeyNotRedacted
+      result.connection.get.key.value shouldBe Encryption.RedactedKey
+      result.transferConnection.get.key.value shouldBe Encryption.RedactedKey
+    }
     "apply a new connection key when update sends a real key" in {
       val existing = zoneActive
       val rotated = existing.connection.get.copy(key = Encrypted("rotated-key"))
