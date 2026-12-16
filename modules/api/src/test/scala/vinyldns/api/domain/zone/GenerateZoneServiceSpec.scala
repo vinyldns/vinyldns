@@ -70,14 +70,14 @@ class GenerateZoneServiceSpec
     mockGenerateZoneRepository,
     mockGroupChangeRepo,
     mockRecordSetRepo,
-    mockValidEmailConfig
+    () => mockValidEmailConfig
   )
 
   private val underTest = new GenerateZoneService(
     mockZoneRepo,
     mockGroupRepo,
     mockGenerateZoneRepository,
-    new ZoneValidations(1000),
+    new ZoneValidations(IO(1000)),
     new AccessValidations(),
     NoOpCrypto.instance,
     mockMembershipService,
@@ -92,7 +92,7 @@ class GenerateZoneServiceSpec
     mockZoneRepo,
     mockGroupRepo,
     mockGenerateZoneRepository,
-    new ZoneValidations(1000),
+    new ZoneValidations(IO(1000)),
     new AccessValidations(),
     NoOpCrypto.instance,
     mockMembershipService,
@@ -107,7 +107,7 @@ class GenerateZoneServiceSpec
       mockZoneRepo,
       mockGroupRepo,
       mockGenerateZoneRepository,
-      new ZoneValidations(1000),
+      new ZoneValidations(IO(1000)),
       new AccessValidations(),
       NoOpCrypto.instance,
       mockMembershipService,
@@ -489,7 +489,7 @@ class GenerateZoneServiceSpec
         mockZoneRepo,
         mockGroupRepo,
         mockGenerateZoneRepository,
-        new ZoneValidations(1000),
+        new ZoneValidations(IO(1000)),
         new AccessValidations(),
         NoOpCrypto.instance,
         mockMembershipService,
@@ -521,7 +521,7 @@ class GenerateZoneServiceSpec
         mockZoneRepo,
         mockGroupRepo,
         mockGenerateZoneRepository,
-        new ZoneValidations(1000),
+        new ZoneValidations(IO(1000)),
         new AccessValidations(),
         NoOpCrypto.instance,
         mockMembershipService,
