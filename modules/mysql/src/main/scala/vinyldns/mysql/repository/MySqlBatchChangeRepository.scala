@@ -256,34 +256,39 @@ class MySqlBatchChangeRepository
     }
 
   def getBatchChangeSummaries(
-      userId: Option[String],
-      userName: Option[String] = None,
-      dateTimeStartRange: Option[String] = None,
-      dateTimeEndRange: Option[String] = None,
-      startFrom: Option[Int] = None,
-      maxItems: Int = 100,
-      batchStatus: Option[BatchChangeStatus],
-      approvalStatus: Option[BatchChangeApprovalStatus]
-  ): IO[BatchChangeSummaryList] =
+                               userId: Option[String],
+                               groups: Set[String] = Set.empty,
+                               userName: Option[String] = None,
+                               dateTimeStartRange: Option[String] = None,
+                               dateTimeEndRange: Option[String] = None,
+                               startFrom: Option[Int] = None,
+                               maxItems: Int = 100,
+                               batchStatus: Option[BatchChangeStatus],
+                               approvalStatus: Option[BatchChangeApprovalStatus]
+                             ): IO[BatchChangeSummaryList] =
     monitor("repo.BatchChangeJDBC.getBatchChangeSummaries") {
       IO {
         DB.readOnly { implicit s =>
           val startValue = startFrom.getOrElse(0)
           val sb = new StringBuilder
           sb.append(GET_BATCH_CHANGE_SUMMARY_BASE)
-
-          // Build the optional WHERE clause with named placeholders, accumulating
-          // a binding per fragment so all request-derived values are bound, never
-          // interpolated into the SQL text.
           val conditions = scala.collection.mutable.ListBuffer[String]()
           val params = scala.collection.mutable.ListBuffer[(Symbol, Any)](
             'startFrom -> startValue,
             'maxItems -> (maxItems + 1)
           )
 
-          userId.foreach { u =>
-            conditions += "bc.user_id = {userId}"
-            params += 'userId -> u
+          if (groups.nonEmpty) {
+            val groupParams = groups.toList.zipWithIndex
+            conditions += s"bc.owner_group_id IN (${groupParams.map { case (_, index) => s"{groupId$index}" }.mkString(", ")})"
+            groupParams.foreach { case (groupId, index) =>
+              params += Symbol(s"groupId$index") -> groupId
+            }
+          } else {
+            userId.foreach { u =>
+              conditions += "bc.user_id = {userId}"
+              params += 'userId -> u
+            }
           }
           approvalStatus.foreach { a =>
             conditions += "bc.approval_status = {approvalStatus}"
@@ -317,24 +322,21 @@ class MySqlBatchChangeRepository
                 val complete = res.int("complete_count")
                 val cancelled = res.int("cancelled_count")
                 val approvalStatus = toApprovalStatus(res.intOpt("approval_status"))
-                val schedTime =
-                  res.timestampOpt("scheduled_time").map(st => st.toInstant)
-                val cancelledTimestamp =
-                  res.timestampOpt("cancelled_timestamp").map(st => st.toInstant)
+                val schedTime = res.timestampOpt("scheduled_time").map(st => st.toInstant)
+                val cancelledTimestamp = res.timestampOpt("cancelled_timestamp").map(st => st.toInstant)
                 BatchChangeSummary(
                   res.string("user_id"),
                   res.string("user_name"),
                   Option(res.string("comments")),
                   res.timestamp("created_time").toInstant,
                   pending + failed + complete + cancelled,
-                  BatchChangeStatus
-                    .calculateBatchStatus(
-                      approvalStatus,
-                      pending > 0,
-                      failed > 0,
-                      complete > 0,
-                      schedTime.isDefined
-                    ),
+                  BatchChangeStatus.calculateBatchStatus(
+                    approvalStatus,
+                    pending > 0,
+                    failed > 0,
+                    complete > 0,
+                    schedTime.isDefined
+                  ),
                   Option(res.string("owner_group_id")),
                   res.string("id"),
                   None,
@@ -352,12 +354,14 @@ class MySqlBatchChangeRepository
           val maxQueries = queryResult.take(maxItems)
           val nextId = if (queryResult.size <= maxItems) None else Some(startValue + maxItems)
           val ignoreAccess = userId.isEmpty
+          val isMyGroupAccess = groups.nonEmpty
           BatchChangeSummaryList(
             maxQueries,
             startFrom,
             nextId,
             maxItems,
             ignoreAccess,
+            isMyGroupAccess,
             batchStatus,
             approvalStatus
           )
