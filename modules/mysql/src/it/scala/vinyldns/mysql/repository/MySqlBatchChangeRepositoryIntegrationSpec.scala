@@ -747,6 +747,7 @@ class MySqlBatchChangeRepositoryIntegrationSpec
       // all results must fall within the requested range
       all(result.batchChanges.map(_.createdTimestamp.toEpochMilli)) should
         (be >= timeBase.minusSeconds(1).toEpochMilli and be <= (timeBase.plusSeconds(2).toEpochMilli + 2000))
+    }
     "treat an injection payload in userName as a literal (no injection)" in {
       val f =
         for {
