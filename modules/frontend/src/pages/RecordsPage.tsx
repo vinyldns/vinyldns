@@ -32,6 +32,7 @@ import { zonesService } from "../services/zonesService";
 import { TimeFilterDropdown } from "../components/common/TimeFilterDropdown";
 import type { TimeRange } from "../components/common/TimeFilterDropdown";
 import { RecordHistoryModal } from "../components/modals/RecordHistoryModal";
+import { useAlerts } from "../contexts/AlertContext";
 
 // Status display labels shared by the filter dropdown and active-chip row.
 const STATUS_LABELS: Record<string, string> = {
@@ -48,6 +49,7 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export function RecordsPage() {
   const queryClient = useQueryClient();
+  const { addAlert } = useAlerts();
 
   const [nameInput, setNameInput] = useState("");
   const [typeFilters, setTypeFilters] = useState<string[]>([]);
@@ -73,6 +75,7 @@ export function RecordsPage() {
   const [ownerGroupInput, setOwnerGroupInput] = useState("");
 
   const [historyRecord, setHistoryRecord] = useState<any | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const [suggestions, setSuggestions] = useState<
     Array<{ value: string; label: string }>
@@ -105,9 +108,13 @@ export function RecordsPage() {
 
   const {
     records,
+    totalCount,
     isLoading,
     isFetching,
     nameFilter,
+    typeFilter: committedTypeFilter,
+    nameSort: committedNameSort,
+    ownerGroupFilter: committedOwnerGroupFilter,
     search,
     nextPage,
     prevPage,
@@ -424,6 +431,25 @@ export function RecordsPage() {
     void queryClient.invalidateQueries({ queryKey: ["recordsets"] });
   };
 
+  const handleExport = async () => {
+    if (!nameFilter || records.length === 0 || isExporting) return;
+    setIsExporting(true);
+    try {
+      await recordsService.exportRecordSearchToCsv({
+        nameFilter,
+        typeFilter: committedTypeFilter,
+        nameSort: committedNameSort || nameSort,
+        ownerGroupFilter: committedOwnerGroupFilter,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to export records.";
+      addAlert("danger", `CSV export failed: ${message}`);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   // Wraps matched substrings in <strong> for the suggestion dropdown.
   const highlightMatch = (text: string, term: string) => {
     if (!term) return <>{text}</>;
@@ -452,7 +478,7 @@ export function RecordsPage() {
 
   return (
     <div>
-      <div className="rounded-3 mb-2 d-flex justify-content-between align-items-center vds-page-header">
+      <div className="rounded-3 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2 vds-page-header">
         <div className="d-flex align-items-center gap-3">
           <div className="rounded-3 d-flex align-items-center justify-content-center vds-page-header__icon">
             <i className="bi bi-search text-white fs-5" />
@@ -466,16 +492,39 @@ export function RecordsPage() {
             </small>
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm d-flex align-items-center gap-2 vds-btn-flat"
-          onClick={() => setShowInstructions((v) => !v)}
-        >
-          <i
-            className={`bi ${showInstructions ? "bi-chevron-up" : "bi-info-circle"}`}
-          />
-          <span className="vds-btn-flat__label">How to Search</span>
-        </button>
+        <div className="d-flex align-items-center gap-2 ms-auto">
+          <button
+            type="button"
+            className="btn btn-sm d-flex align-items-center gap-2 vds-btn-flat"
+            onClick={() => setShowInstructions((v) => !v)}
+          >
+            <i
+              className={`bi ${showInstructions ? "bi-chevron-up" : "bi-info-circle"}`}
+            />
+            <span className="vds-btn-flat__label">How to Search</span>
+          </button>
+          {nameFilter && records.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm d-flex align-items-center gap-2 vds-btn-flat"
+              onClick={handleExport}
+              disabled={isExporting}
+              aria-label="Export CSV"
+            >
+              {isExporting ? (
+                <span
+                  className="spinner-border spinner-border-sm"
+                  aria-hidden="true"
+                />
+              ) : (
+                <i className="bi bi-download" />
+              )}
+              <span className="vds-btn-flat__label">
+                {isExporting ? "Exporting..." : "Export CSV"}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {showInstructions && (
@@ -1153,6 +1202,17 @@ export function RecordsPage() {
         <LoadingSpinner />
       ) : (
         <>
+          {nameFilter &&
+            totalCount !== undefined &&
+            !anyClientFilterActive && (
+              <div
+                className="d-flex justify-content-end px-3 pt-2"
+                role="status"
+                aria-live="polite"
+              >
+                {totalCount} {totalCount === 1 ? "match" : "matches"} found
+              </div>
+            )}
           {records.length > 0 && (prevPageEnabled || nextPageEnabled) && (
             <div className="d-flex align-items-center justify-content-end px-3 pt-2">
               <Pagination
@@ -1218,6 +1278,9 @@ export function RecordsPage() {
           record={historyRecord}
           onClose={() => setHistoryRecord(null)}
         />
+      )}
+      {isExporting && (
+        <LoadingSpinner message="Preparing CSV export..." overlay />
       )}
     </div>
   );
