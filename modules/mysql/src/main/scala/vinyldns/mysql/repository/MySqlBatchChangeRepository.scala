@@ -272,35 +272,23 @@ class MySqlBatchChangeRepository
           val startValue = startFrom.getOrElse(0)
           val sb = new StringBuilder
           sb.append(GET_BATCH_CHANGE_SUMMARY_BASE)
-
-          val groupFilter: Option[String] =
-            if (groups.nonEmpty)
-              Some(s"bc.owner_group_id IN (${groups.map(gid => s"'$gid'").mkString(",")})")
-            else None
-
-          val uid = if (groups.isEmpty) userId.map(u => s"bc.user_id = '$u'") else None
-          val uname = userName.map(uname => s"bc.user_name = '$uname'")
-          val as = approvalStatus.map(a => s"bc.approval_status = '${fromApprovalStatus(a)}'")
-          val bs = batchStatus.map(b => s"bc.batch_status = '${fromBatchStatus(b)}'")
-          val dtRange =
-            if (dateTimeStartRange.isDefined && dateTimeEndRange.isDefined)
-              Some(s"(bc.created_time >= '${dateTimeStartRange.get}' AND bc.created_time <= '${dateTimeEndRange.get}')")
-            else None
-
-          val opts = Seq(groupFilter, uid, as, bs, uname, dtRange).flatten
-          if (opts.nonEmpty) sb.append("WHERE ").append(opts.mkString(" AND "))
-          // Build the optional WHERE clause with named placeholders, accumulating
-          // a binding per fragment so all request-derived values are bound, never
-          // interpolated into the SQL text.
           val conditions = scala.collection.mutable.ListBuffer[String]()
           val params = scala.collection.mutable.ListBuffer[(Symbol, Any)](
             'startFrom -> startValue,
             'maxItems -> (maxItems + 1)
           )
 
-          userId.foreach { u =>
-            conditions += "bc.user_id = {userId}"
-            params += 'userId -> u
+          if (groups.nonEmpty) {
+            val groupParams = groups.toList.zipWithIndex
+            conditions += s"bc.owner_group_id IN (${groupParams.map { case (_, index) => s"{groupId$index}" }.mkString(", ")})"
+            groupParams.foreach { case (groupId, index) =>
+              params += Symbol(s"groupId$index") -> groupId
+            }
+          } else {
+            userId.foreach { u =>
+              conditions += "bc.user_id = {userId}"
+              params += 'userId -> u
+            }
           }
           approvalStatus.foreach { a =>
             conditions += "bc.approval_status = {approvalStatus}"
