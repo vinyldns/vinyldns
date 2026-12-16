@@ -197,8 +197,8 @@ angular.module('service.zones', [])
                 }
             }
             if (zone.transferConnection != undefined) {
-                if (zone.hiddenKey.trim() != '') {
-                    zone.transferConnection.key = zone.hiddenKey;
+                if (zone.hiddenTransferKey.trim() != '') {
+                    zone.transferConnection.key = zone.hiddenTransferKey;
                 } else if (zone.hiddenTransferKey.trim() == '' && zone.transferConnection.keyName == '' && zone.transferConnection.primaryServer == '') {
                     zone.transferConnection.key = '';
                 }

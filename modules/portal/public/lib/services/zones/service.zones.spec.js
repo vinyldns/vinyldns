@@ -363,6 +363,28 @@ describe('Service: zoneService', function () {
         expect(newZone).toEqual(expectedZone);
     });
 
+    it('setConnectionKeys sets each connection key from its own hidden key', function() {
+        var mockZone = {
+            connection: {keyName: 'name', key: '********', primaryServer: 'server'},
+            transferConnection: {keyName: 'name', key: '********', primaryServer: 'server'},
+            hiddenKey: 'new key',
+            hiddenTransferKey: ''
+        };
+        var newZone = this.zonesService.setConnectionKeys(mockZone);
+        expect(newZone.connection.key).toEqual('new key');
+        expect(newZone.transferConnection.key).toEqual('********');
+
+        mockZone = {
+            connection: {keyName: 'name', key: '********', primaryServer: 'server'},
+            transferConnection: {keyName: 'name', key: '********', primaryServer: 'server'},
+            hiddenKey: '',
+            hiddenTransferKey: 'new transfer key'
+        };
+        newZone = this.zonesService.setConnectionKeys(mockZone);
+        expect(newZone.connection.key).toEqual('********');
+        expect(newZone.transferConnection.key).toEqual('new transfer key');
+    });
+
     it('toVinylAclRule returns rule in correct format with accessLevel No Access', function() {
        var mockAclRule = {
            accessLevel: 'No Access',
