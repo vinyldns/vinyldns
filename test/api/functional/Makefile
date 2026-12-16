@@ -79,7 +79,7 @@ run:
 	@set -euo pipefail; \
 	USE_TTY=""; \
 	test -t 1 && USE_TTY="-t"; \
-	docker run -i $${USE_TTY} --rm $(DOCKER_PARAMS) -e API_TIMEOUT=$(API_TIMEOUT) -p 9000:9000 -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME) $(ARG_SEPARATOR) $(WITH_ARGS)
+	docker run -i $${USE_TTY} --rm $(DOCKER_PARAMS) --network vinyldns_func_test_net -e API_TIMEOUT=$(API_TIMEOUT) -p 9000:9000 -p 19001-19003:19001-19003 -p 19001:19001/udp $(IMAGE_NAME) $(ARG_SEPARATOR) $(WITH_ARGS)
 
 # Runs tests with bind-mounted functional test files for iterative development
 # Allows editing tests without rebuilding the Docker image
