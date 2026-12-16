@@ -526,8 +526,9 @@ class RecordSetRoutingSpec
       } else {
         recordSetId match {
           case rsError.id => Left(new RuntimeException("fail"))
-          case rsNotFound.id => Left(RecordSetNotFoundError(s"$zoneId"))
+          case rsNotFound.id => Left(RecordSetNotFoundError(s"$recordSetId"))
           case rsOk.id => Right(rsOkSummary)
+          case _ => Left(RecordSetNotFoundError(s"RecordSet with id $recordSetId does not exist."))
         }
       }
     }.toResult

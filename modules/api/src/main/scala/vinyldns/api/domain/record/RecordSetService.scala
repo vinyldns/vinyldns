@@ -229,9 +229,8 @@ class RecordSetService(
                         auth: AuthPrincipal
                       ): Result[ZoneCommandResult] =
     for {
-      existing <- getRecordSet(recordSetId)
-      _ <- recordSetBelongsToZone(existing, zoneId).toResult
       zone <- getZone(zoneId)
+      existing <- getRecordSetInZone(recordSetId, zone)
       _ <- isNotHighValueDomain(existing, zone, highValueDomainConfig).toResult
       _ <- canDeleteRecordSet(auth, existing.name, existing.typ, zone, existing.ownerGroupId).toResult
       _ <- notPending(existing).toResult
@@ -527,7 +526,7 @@ class RecordSetService(
                         ): Result[RecordSetInfo] =
     for {
       zone <- getZone(zoneId)
-      recordSet <- getRecordSet(recordSetId)
+      recordSet <- getRecordSetInZone(recordSetId, zone)
       _ <- canViewRecordSet(
         authPrincipal,
         recordSet.name,
@@ -708,6 +707,11 @@ class RecordSetService(
             s"Unable to find record set change with id $changeId in zone ${zone.name}"
           )
         ).toResult[RecordSetChange]
+      _ <- ensuring(
+        RecordSetChangeNotFoundError(
+          s"Unable to find record set change with id $changeId in zone ${zone.name}"
+        )
+      )(change.zoneId == zone.id).toResult
       _ <- if (change.recordSet.id == rsId) {
         ().toResult
       } else {
@@ -870,10 +874,13 @@ class RecordSetService(
     ownerGroup.value.toResult
   }
 
-  private def recordSetBelongsToZone(recordSet: RecordSet, zoneId: String): Either[Throwable, Unit] =
-    ensuring(
-      RecordSetNotFoundError(s"RecordSet with id ${recordSet.id} does not exist in zone $zoneId.")
-    )(recordSet.zoneId == zoneId)
+  private def getRecordSetInZone(recordSetId: String, zone: Zone): Result[RecordSet] =
+    for {
+      recordSet <- getRecordSet(recordSetId)
+      _ <- ensuring(
+        RecordSetNotFoundError(s"RecordSet with id $recordSetId does not exist in zone ${zone.id}.")
+      )(recordSet.zoneId == zone.id).toResult
+    } yield recordSet
 
   def recordSetDoesNotExist(
                              backendConnection: Zone => Backend,
