@@ -319,6 +319,8 @@ class FrontendControllerSpec extends Specification with Mockito with TestApplica
 
           status(result) must equalTo(302)
           headers(result) must contain("Location" -> "http://test.com")
+          session(result).get("oidc_state") must beSome("test-state")
+          session(result).get("oidc_nonce") must beSome("test-nonce")
         }
         "redirect to the index page when a user is logged in" in new WithApplication(app) {
           val result =
