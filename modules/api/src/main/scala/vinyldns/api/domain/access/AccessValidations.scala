@@ -226,8 +226,7 @@ class AccessValidations(
       case _ => false
     }
 
-  // Pull ACL rules that are relevant for the user based on record mask
-  def ruleAppliesToRecordName(
+  private[access] def ruleAppliesToRecordName(
       recordName: String,
       recordType: RecordType,
       zone: Zone,

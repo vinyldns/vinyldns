@@ -91,9 +91,11 @@ object RegexValidator {
 
   /**
     * Match with timeout protection via DeadlineCharSequence deadline checks.
-    * Returns false on timeout or error. Pattern.compile() not subject to timeout (512-char limit protects).
+    * Returns false on timeout or error, which fails open for deny rules, so it is restricted to
+    * the access package (tests); production callers must use matchDetectingTimeout.
+    * Pattern.compile() not subject to timeout (512-char limit protects).
     */
-  def safeMatches(subject: String, pattern: String): Boolean = {
+  private[access] def safeMatches(subject: String, pattern: String): Boolean = {
     try {
       val deadlineNanos = System.nanoTime() + REGEX_MATCH_TIMEOUT.toNanos
       matchWithDeadlineNanos(subject, pattern, deadlineNanos)
@@ -158,7 +160,7 @@ object RegexValidator {
         if (indicator.findFirstIn(pattern).isDefined) {
           throw new IllegalArgumentException(
             s"Regex pattern contains potentially dangerous construct that could cause excessive backtracking: $pattern. " +
-            "Nested quantifiers, excessive alternation, and complex combinations are not allowed."
+            "Nested quantifiers such as (a+)+ are not allowed."
           )
         }
       }
