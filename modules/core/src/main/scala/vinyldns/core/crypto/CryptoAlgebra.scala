@@ -17,7 +17,7 @@
 package vinyldns.core.crypto
 
 import cats.effect.IO
-import com.typesafe.config.Config
+import com.typesafe.config.{Config, ConfigException, ConfigValueType}
 import org.slf4j.LoggerFactory
 
 trait CryptoAlgebra {
@@ -60,5 +60,16 @@ object CryptoAlgebra {
     } yield classInstance
 
   private def allowInsecureNoOp(cryptoConfig: Config): Boolean =
-    cryptoConfig.hasPath("allow-insecure-noop") && cryptoConfig.getBoolean("allow-insecure-noop")
+    if (!cryptoConfig.hasPath("allow-insecure-noop")) false
+    else {
+      val value = cryptoConfig.getValue("allow-insecure-noop")
+      if (value.valueType() != ConfigValueType.BOOLEAN)
+        throw new ConfigException.WrongType(
+          value.origin(),
+          "allow-insecure-noop",
+          ConfigValueType.BOOLEAN.toString,
+          value.valueType().toString
+        )
+      cryptoConfig.getBoolean("allow-insecure-noop")
+    }
 }
