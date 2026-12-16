@@ -38,7 +38,7 @@ import vinyldns.core.queue.MessageQueue
 import vinyldns.core.TestMembershipData._
 import vinyldns.core.TestZoneData._
 import vinyldns.core.crypto.NoOpCrypto
-import vinyldns.core.domain.Encrypted
+import vinyldns.core.domain.{Encrypted, Encryption}
 import vinyldns.core.domain.backend.BackendResolver
 
 
@@ -207,6 +207,18 @@ class ZoneServiceSpec
         underTest.connectToZone(createZoneAuthorized, okAuth).map(_.asInstanceOf[ZoneChange]).value.unsafeRunSync().toOption.get
 
       resultChange.changeType shouldBe ZoneChangeType.Create
+    }
+
+    "reject a redacted connection key on create as a custom connection" in {
+      doReturn(IO.pure(None)).when(mockZoneRepo).getZoneByName(anyString)
+
+      val redacted = okZone.connection.get
+        .copy(key = Encrypted(Encryption.RedactedKey))
+      val newZone = createZoneAuthorized.copy(connection = Some(redacted))
+      val error = underTest.connectToZone(newZone, okAuth).value.unsafeRunSync().swap.toOption.get
+
+      error shouldBe an[InvalidRequest]
+      error.getMessage should include("Custom zone connections are not supported")
     }
 
     "return a NotAuthorizedError when zone recurrence schedule is set by a non-superuser" in {
@@ -502,6 +514,32 @@ class ZoneServiceSpec
 
       resultChange.zone.id shouldBe oldZone.id
       resultChange.zone.connection shouldBe oldZone.connection
+    }
+
+    "keep the stored connection key when update sends the redacted sentinel" in {
+      doReturn(IO.pure(Some(okZone))).when(mockZoneRepo).getZone(anyString)
+
+      val redacted = okZone.connection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val newZone = updateZoneAuthorized.copy(connection = Some(redacted))
+
+      val resultChange: ZoneChange =
+        underTest
+          .updateZone(newZone, okAuth)
+          .map(_.asInstanceOf[ZoneChange])
+          .value.unsafeRunSync().toOption.get
+
+      resultChange.zone.connection.get.key shouldBe okZone.connection.get.key
+    }
+
+    "return an InvalidRequest when update sends the redacted sentinel with no stored connection" in {
+      doReturn(IO.pure(Some(okZone))).when(mockZoneRepo).getZone(anyString)
+
+      val redacted = okZone.connection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val newZone = updateZoneAuthorized.copy(transferConnection = Some(redacted))
+
+      val error = underTest.updateZone(newZone, okAuth).value.unsafeRunSync().swap.toOption.get
+      error shouldBe an[InvalidRequest]
+      error.getMessage should include("transferConnection key")
     }
 
     "validate connection and fail if changed to bad" in {

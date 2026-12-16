@@ -27,7 +27,7 @@ import scodec.bits.{Bases, ByteVector}
 import vinyldns.api.domain.zone.{RecordSetGlobalInfo, RecordSetInfo, RecordSetListInfo}
 import vinyldns.core.domain.DomainHelpers.ensureTrailingDot
 import vinyldns.core.domain.DomainHelpers.removeWhitespace
-import vinyldns.core.domain.{EncryptFromJson, Encrypted, Fqdn}
+import vinyldns.core.domain.{EncryptFromJson, Encrypted, Encryption, Fqdn}
 import vinyldns.core.domain.record._
 import vinyldns.core.domain.record.RecordSetStatus.RecordSetStatus
 import vinyldns.core.domain.zone._
@@ -277,6 +277,7 @@ trait DnsJsonProtocol extends JsonValidation {
         case _ => "Unsupported type for zone connection key, must be a string".invalidNel
       }
 
+    // Writes the raw value; redaction belongs in the serializer of whatever contains the key
     override def toJson(a: Encrypted): JValue = JString(a.value)
   }
 
@@ -289,6 +290,14 @@ trait DnsJsonProtocol extends JsonValidation {
         (js \ "primaryServer").required[String]("Missing ZoneConnection.primaryServer"),
         (js \ "algorithm").default[Algorithm](Algorithm.HMAC_MD5)
         ).mapN(ZoneConnection.apply)
+
+    // Never return key material in responses
+    override def toJson(a: ZoneConnection): JValue =
+      ("name" -> a.name) ~
+        ("keyName" -> a.keyName) ~
+        ("key" -> Encryption.RedactedKey) ~
+        ("primaryServer" -> a.primaryServer) ~
+        ("algorithm" -> Extraction.decompose(a.algorithm))
   }
 
   def checkDomainNameLen(s: String): Boolean = s.length <= 255

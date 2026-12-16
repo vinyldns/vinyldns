@@ -21,6 +21,7 @@ import com.comcast.ip4s.Cidr
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import vinyldns.api.Interfaces.ensuring
+import vinyldns.core.domain.Encryption
 import vinyldns.core.domain.membership.User
 import vinyldns.core.domain.record.RecordType
 import vinyldns.core.domain.zone.{ACLRule, Zone, ZoneACL, ZoneConnection}
@@ -116,6 +117,15 @@ class ZoneValidations(syncDelayMillis: Int) {
         s"Not authorized to update zone shared status from $currentShared to $updateShared."
       )
     )(currentShared == updateShared || user.isSuper || user.isSupport)
+
+  // The redacted key means "keep the stored key"; reject it when there is none to keep.
+  def connectionKeyNotRedacted(zone: Zone): Either[Throwable, Unit] =
+    List("connection" -> zone.connection, "transferConnection" -> zone.transferConnection)
+      .collectFirst { case (field, Some(c)) if Encryption.isRedacted(c.key) => field } match {
+      case Some(field) =>
+        InvalidRequest(s"Zone $field key must be provided and cannot be the redacted value.").asLeft
+      case None => Right(())
+    }
 
   def validateProvider(
                         provider: String,

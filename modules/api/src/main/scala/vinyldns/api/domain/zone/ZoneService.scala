@@ -124,6 +124,7 @@ class ZoneService(
       else IO.unit.toResult
       updatedZoneInput = if(updateZoneInput.recurrenceSchedule.isDefined) updateZoneInput.copy(scheduleRequestor = Some(auth.signedInUser.userName)) else updateZoneInput
       zoneWithUpdates = Zone(updatedZoneInput, existingZone)
+      _ <- connectionKeyNotRedacted(zoneWithUpdates).toResult
       _ <- noCustomZoneConnectionUpdates(zoneWithUpdates, existingZone).toResult
       _ <- validateZoneConnectionIfChanged(zoneWithUpdates, existingZone)
       updateZoneChange <- ZoneChangeGenerator

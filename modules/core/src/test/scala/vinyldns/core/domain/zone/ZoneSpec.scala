@@ -19,6 +19,7 @@ package vinyldns.core.domain.zone
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import vinyldns.core.TestZoneData._
+import vinyldns.core.domain.{Encrypted, Encryption}
 import vinyldns.core.domain.zone.generate.GenerateZone
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -70,6 +71,72 @@ class ZoneSpec extends AnyWordSpec with Matchers {
       val result = zone2.deleteACLRule(groupAclRule)
 
       (result.acl.rules should contain).only(userAclRule)
+    }
+    "preserve the stored connection key when update sends the redacted sentinel" in {
+      val existing = zoneActive
+      val redacted = existing.connection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = Some(redacted),
+        transferConnection = None,
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      result.connection.get.key shouldBe existing.connection.get.key
+    }
+    "preserve the stored transfer connection key when update sends the redacted sentinel" in {
+      val existing = zoneActive.copy(transferConnection = zoneActive.connection)
+      val redacted = existing.transferConnection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = None,
+        transferConnection = Some(redacted),
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      result.transferConnection.get.key shouldBe existing.transferConnection.get.key
+    }
+    "leave the redacted sentinel in place when there is no stored connection to keep" in {
+      val existing = zoneActive.copy(connection = None, transferConnection = None)
+      val redacted = zoneActive.connection.get.copy(key = Encrypted(Encryption.RedactedKey))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = Some(redacted),
+        transferConnection = Some(redacted),
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      // ZoneService rejects this afterwards via connectionKeyNotRedacted
+      result.connection.get.key.value shouldBe Encryption.RedactedKey
+      result.transferConnection.get.key.value shouldBe Encryption.RedactedKey
+    }
+    "apply a new connection key when update sends a real key" in {
+      val existing = zoneActive
+      val rotated = existing.connection.get.copy(key = Encrypted("rotated-key"))
+      val input = UpdateZoneInput(
+        id = existing.id,
+        name = existing.name,
+        email = existing.email,
+        connection = Some(rotated),
+        transferConnection = None,
+        adminGroupId = existing.adminGroupId
+      )
+
+      val result = Zone(input, existing)
+
+      result.connection.get.key shouldBe Encrypted("rotated-key")
     }
   }
 
