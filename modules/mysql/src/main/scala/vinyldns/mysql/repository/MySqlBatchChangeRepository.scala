@@ -271,46 +271,33 @@ class MySqlBatchChangeRepository
           val startValue = startFrom.getOrElse(0)
           val sb = new StringBuilder
           sb.append(GET_BATCH_CHANGE_SUMMARY_BASE)
-          val uid = userId.map(u => s"bc.user_id in ('$u')")
-          val as = approvalStatus.map(a => s"bc.approval_status = '${fromApprovalStatus(a)}'")
-          val bs = batchStatus.map(b => s"bc.batch_status = '${fromBatchStatus(b)}'")
-          val uname = userName.map(uname => s"bc.user_name = '$uname'")
-          val dtRange = if(dateTimeStartRange.isDefined && dateTimeEndRange.isDefined)
-            Some(s"(bc.created_time >= '${dateTimeStartRange.get}' AND bc.created_time <= '${dateTimeEndRange.get}')")
-            else None
-          val opts = uid ++ as ++ bs ++ uname ++ dtRange
-          if (opts.nonEmpty) sb.append("WHERE ").append(opts.mkString(" AND "))
-          // Build the optional WHERE clause with named placeholders, accumulating
-          // a binding per fragment so all request-derived values are bound, never
-          // interpolated into the SQL text.
           val conditions = scala.collection.mutable.ListBuffer[String]()
           val params = scala.collection.mutable.ListBuffer[(Symbol, Any)](
             'startFrom -> startValue,
             'maxItems -> (maxItems + 1)
           )
 
-          userId.foreach { u =>
+          userId.foreach { id =>
             conditions += "bc.user_id = {userId}"
-            params += 'userId -> u
+            params += 'userId -> id
           }
-          approvalStatus.foreach { a =>
+          approvalStatus.foreach { status =>
             conditions += "bc.approval_status = {approvalStatus}"
-            params += 'approvalStatus -> fromApprovalStatus(a)
+            params += 'approvalStatus -> fromApprovalStatus(status)
           }
-          batchStatus.foreach { b =>
+          batchStatus.foreach { status =>
             conditions += "bc.batch_status = {batchStatus}"
-            params += 'batchStatus -> fromBatchStatus(b)
+            params += 'batchStatus -> fromBatchStatus(status)
           }
-          userName.foreach { uname =>
+          userName.foreach { name =>
             conditions += "bc.user_name = {userName}"
-            params += 'userName -> uname
+            params += 'userName -> name
           }
           if (dateTimeStartRange.isDefined && dateTimeEndRange.isDefined) {
             conditions += "(bc.created_time >= {dtStart} AND bc.created_time <= {dtEnd})"
             params += 'dtStart -> dateTimeStartRange.get
             params += 'dtEnd -> dateTimeEndRange.get
           }
-
           if (conditions.nonEmpty) sb.append("WHERE ").append(conditions.mkString(" AND "))
 
           sb.append(GET_BATCH_CHANGE_SUMMARY_END)
