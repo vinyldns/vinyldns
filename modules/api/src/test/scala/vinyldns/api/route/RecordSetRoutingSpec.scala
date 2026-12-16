@@ -434,8 +434,7 @@ class RecordSetRoutingSpec
                 ): Either[Throwable, RecordSetChange] = zoneId match {
       case zoneNotFound.id => Left(ZoneNotFoundError(zoneId))
       case zoneDeleted.id => Left(ZoneInactiveError(zoneId))
-      case notAuthorizedZone.id =>
-        Left(NotAuthorizedError(zoneId))
+      case notAuthorizedZone.id => Left(NotAuthorizedError(zoneId))
       case syncingZone.id => Left(ZoneUnavailableError(zoneId))
       case invalidChangeZone.id =>
         Right(

@@ -1766,22 +1766,20 @@ class RecordSetServiceSpec
 
     "fail with RecordSetNotFoundError when the recordSet belongs to a different zone" in {
       val recordSetFromOkZone = aaaa.copy(zoneId = okZone.id)
-      
+
       doReturn(IO.pure(Some(recordSetFromOkZone)))
         .when(mockRecordRepo)
         .getRecordSet(aaaa.id)
-      
+
       doReturn(IO.pure(Some(zoneNotAuthorized)))
         .when(mockZoneRepo)
         .getZone(zoneNotAuthorized.id)
-
-      doReturn(IO.pure(None)).when(mockGroupRepo).getGroup(any[String])
 
       val result =
         underTest
           .getRecordSetByZone(aaaa.id, zoneNotAuthorized.id, okAuth)
           .value.unsafeRunSync().swap.toOption.get
-      
+
       result shouldBe a[RecordSetNotFoundError]
       result.asInstanceOf[RecordSetNotFoundError].getMessage should include("does not exist")
     }
@@ -2501,14 +2499,36 @@ class RecordSetServiceSpec
       error shouldBe a[RecordSetChangeNotFoundError]
     }
 
+    "return a RecordSetChangeNotFoundError if the change belongs to a different zone" in {
+      doReturn(IO.pure(Some(zoneActive))).when(mockZoneRepo).getZone(zoneActive.id)
+      doReturn(IO.pure(Some(pendingCreateSharedRecord)))
+        .when(mockRecordChangeRepo)
+        .getRecordSetChange(zoneActive.id, pendingCreateSharedRecord.id)
+
+      val error = underTest
+        .getRecordSetChange(
+          zoneActive.id,
+          pendingCreateSharedRecord.recordSet.id,
+          pendingCreateSharedRecord.id,
+          okAuth
+        )
+        .value
+        .unsafeRunSync()
+        .swap
+        .toOption
+        .get
+      error shouldBe a[RecordSetChangeNotFoundError]
+    }
+
     "return a RecordSetNotFoundError if the change belongs to a different record set" in {
       val differentRsId = "different-rs-id"
+      doReturn(IO.pure(Some(zoneActive))).when(mockZoneRepo).getZone(zoneActive.id)
       doReturn(IO.pure(Some(pendingCreateAAAA)))
         .when(mockRecordChangeRepo)
-        .getRecordSetChange(okZone.id, pendingCreateAAAA.id)
+        .getRecordSetChange(zoneActive.id, pendingCreateAAAA.id)
       
       val error = underTest
-        .getRecordSetChange(okZone.id, differentRsId, pendingCreateAAAA.id, okAuth)
+        .getRecordSetChange(zoneActive.id, differentRsId, pendingCreateAAAA.id, okAuth)
         .value
         .unsafeRunSync()
         .swap
