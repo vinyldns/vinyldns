@@ -108,6 +108,7 @@ export function RecordsPage() {
 
   const {
     records,
+    totalCount,
     isLoading,
     isFetching,
     nameFilter,
@@ -1201,6 +1202,17 @@ export function RecordsPage() {
         <LoadingSpinner />
       ) : (
         <>
+          {nameFilter &&
+            totalCount !== undefined &&
+            !anyClientFilterActive && (
+              <div
+                className="d-flex justify-content-end px-3 pt-2"
+                role="status"
+                aria-live="polite"
+              >
+                {totalCount} {totalCount === 1 ? "match" : "matches"} found
+              </div>
+            )}
           {records.length > 0 && (prevPageEnabled || nextPageEnabled) && (
             <div className="d-flex align-items-center justify-content-end px-3 pt-2">
               <Pagination

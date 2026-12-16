@@ -115,13 +115,12 @@ export function buildRecordSearchCsv(
 
 export function buildRecordSearchCsvFilename(
   recordName: string,
-  recordType: string,
+  _recordType: string,
   now = new Date(),
 ): string {
   const safeRecordName = recordName
     .replace(/\*/g, "")
     .replace(/[^a-zA-Z0-9.-]/g, "_");
-  const recordLabel = recordType ? "recordset_search" : "recordsets_search";
   const timestamp = [
     now.getFullYear(),
     String(now.getMonth() + 1).padStart(2, "0"),
@@ -134,7 +133,7 @@ export function buildRecordSearchCsvFilename(
   ].join("-");
 
   return safeRecordName
-    ? `${safeRecordName}-${recordLabel}-${timestamp}_${time}.csv`
+    ? `${safeRecordName}-recordsets_search-${timestamp}_${time}.csv`
     : `recordsets_search-${timestamp}_${time}.csv`;
 }
 

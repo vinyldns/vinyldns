@@ -132,6 +132,131 @@ describe("<RecordsPage /> (Global RecordSet Search)", () => {
     expect(await screen.findByText("host.example.com.")).toBeInTheDocument();
   });
 
+  it("shows the API match count only after its matching results load", async () => {
+    mockRecords([recordRow()]);
+    (
+      recordsService.listRecordSetData as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce({
+      data: {
+        recordSets: [recordRow()],
+        nextId: undefined,
+        maxItems: 100,
+        totalCount: 1,
+      },
+    });
+    renderWithProviders(<RecordsPage />);
+    await userEvent.type(
+      await screen.findByPlaceholderText(/Search by FQDN/i),
+      "host{Enter}",
+    );
+
+    expect(await screen.findByText("1 match found")).toBeInTheDocument();
+  });
+
+  it("shows zero matches and does not infer a total from the current page", async () => {
+    (
+      recordsService.listRecordSetData as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce({
+      data: {
+        recordSets: [],
+        nextId: undefined,
+        maxItems: 100,
+        totalCount: 0,
+      },
+    });
+    renderWithProviders(<RecordsPage />);
+    await userEvent.type(
+      await screen.findByPlaceholderText(/Search by FQDN/i),
+      "missing{Enter}",
+    );
+
+    expect(await screen.findByText("0 matches found")).toBeInTheDocument();
+    expect(await screen.findByText("No records found")).toBeInTheDocument();
+  });
+
+  it("hides the count when the API response has no totalCount", async () => {
+    mockRecords([recordRow()]);
+    renderWithProviders(<RecordsPage />);
+    await userEvent.type(
+      await screen.findByPlaceholderText(/Search by FQDN/i),
+      "host{Enter}",
+    );
+
+    await screen.findByText("host.example.com.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("does not present the API total as a count for client-side filtered rows", async () => {
+    (
+      recordsService.listRecordSetData as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce({
+      data: {
+        recordSets: [recordRow()],
+        nextId: undefined,
+        maxItems: 100,
+        totalCount: 12,
+      },
+    });
+    renderWithProviders(<RecordsPage />);
+    await userEvent.type(
+      await screen.findByPlaceholderText(/Search by FQDN/i),
+      "host{Enter}",
+    );
+    expect(await screen.findByText("12 matches found")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Status" }));
+    await userEvent.click(screen.getAllByText("Active", { exact: true })[0]);
+    expect(screen.queryByText("12 matches found")).not.toBeInTheDocument();
+  });
+
+  it("clears the previous count while a new search is loading", async () => {
+    let finishSearch: (response: {
+      data: {
+        recordSets: ReturnType<typeof recordRow>[];
+        nextId: undefined;
+        maxItems: number;
+        totalCount: number;
+      };
+    }) => void = () => {};
+    (
+      recordsService.listRecordSetData as ReturnType<typeof vi.fn>
+    )
+      .mockResolvedValueOnce({
+        data: {
+          recordSets: [recordRow()],
+          nextId: undefined,
+          maxItems: 100,
+          totalCount: 1,
+        },
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishSearch = resolve;
+        }),
+      );
+    renderWithProviders(<RecordsPage />);
+    const input = await screen.findByPlaceholderText(/Search by FQDN/i);
+    await userEvent.type(input, "host{Enter}");
+    expect(await screen.findByText("1 match found")).toBeInTheDocument();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "other{Enter}");
+    await waitFor(() => {
+      expect(recordsService.listRecordSetData).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText(/matches? found/)).not.toBeInTheDocument();
+
+    finishSearch({
+      data: {
+        recordSets: [],
+        nextId: undefined,
+        maxItems: 100,
+        totalCount: 0,
+      },
+    });
+    expect(await screen.findByText("0 matches found")).toBeInTheDocument();
+  });
+
   it("exports all committed record-search filters from a successful search", async () => {
     mockRecords([recordRow()]);
     renderWithProviders(<RecordsPage />);

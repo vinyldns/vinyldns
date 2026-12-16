@@ -157,10 +157,13 @@ describe("record search CSV helpers", () => {
     expect(csv).toContain('"Private","Unowned"');
   });
 
-  it("builds safe, timestamped filenames with the reference labels", () => {
+  it("uses the same safe, timestamped filename for typed and untyped searches", () => {
     const now = new Date(2026, 11, 8, 14, 5, 9);
     expect(buildRecordSearchCsvFilename("*.example com", "TXT", now)).toBe(
-      ".example_com-recordset_search-2026-12-08_14-05-09.csv",
+      ".example_com-recordsets_search-2026-12-08_14-05-09.csv",
+    );
+    expect(buildRecordSearchCsvFilename("*.example com", "", now)).toBe(
+      ".example_com-recordsets_search-2026-12-08_14-05-09.csv",
     );
     expect(buildRecordSearchCsvFilename("", "", now)).toBe(
       "recordsets_search-2026-12-08_14-05-09.csv",

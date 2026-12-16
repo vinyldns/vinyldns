@@ -192,6 +192,7 @@ export function useRecords() {
 
   return {
     records: data?.recordSets ?? EMPTY_RECORDS,
+    totalCount: data?.totalCount,
     isLoading,
     isFetching,
     nameFilter,

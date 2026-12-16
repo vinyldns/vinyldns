@@ -286,7 +286,7 @@ describe('recordsService', () => {
       expect(csvText).toContain('"Private","Private owner"');
       expect(csvText).toContain('"Shared","Shared owner"');
       expect(filename).toMatch(
-        /^host-recordset_search-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv$/,
+        /^host-recordsets_search-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.csv$/,
       );
       expect(clickSpy).toHaveBeenCalledTimes(1);
     });
