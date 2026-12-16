@@ -257,6 +257,14 @@ using a crypto library of choice. The default implementation is `NoOpCrypto`, wh
 recommended for production). VinylDNS provides a cryptography implementation called `JavaCrypto` that you can use for
 production. The example that follows illustrates using the provided `JavaCrypto`.
 
+`NoOpCrypto` stores secrets in plaintext and is rejected during API startup unless it is explicitly enabled with
+`vinyldns.crypto.allow-insecure-noop = true` or the environment variable `VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true`.
+If the setting is absent or false, startup fails. Use this opt-in only for local development and tests; production
+deployments should use `JavaCrypto` with a securely configured `CRYPTO_SECRET`.
+
+**Upgrade note:** Existing deployments that use `NoOpCrypto` without the explicit opt-in will fail to start after
+upgrading. Either opt in only for non-production environments or configure `JavaCrypto` before upgrading.
+
 If you create your own implementation, you have to build your jar and make it (and all dependencies) available to the
 VinylDNS API and the VinylDNS portal.
 

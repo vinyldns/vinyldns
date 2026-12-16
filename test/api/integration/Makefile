@@ -82,7 +82,7 @@ run: init-network start-pdns
 	set -e; \
 	$(MAKE) stop-pdns; \
 	exit $$TEST_EXIT
-
+  
 run-bg:
 	@set -euo pipefail
 	docker stop $(IMAGE_NAME) &> /dev/null || true

@@ -251,6 +251,15 @@ Cryptography is _pluggable_, meaning you can bring your own crypto with you.  Al
 implementation of [CryptoAlgebra](https://github.com/vinyldns/vinyldns/blob/master/modules/core/src/main/scala/vinyldns/core/crypto/CryptoAlgebra.scala)
 using a crypto library of choice.  The default implementation is `NoOpCrypto`, which does not do any encryption (not recommended for production).
 
+`NoOpCrypto` stores secrets in plaintext and is rejected during Portal startup unless it is explicitly enabled with
+`crypto.allow-insecure-noop = true` or the environment variable `VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true`.
+If the setting is absent or false, startup fails. Use this opt-in only for local development and tests; production
+deployments should use `JavaCrypto` with a securely configured `CRYPTO_SECRET`. The crypto type and secret must match
+the API configuration.
+
+**Upgrade note:** Existing deployments that use `NoOpCrypto` without the explicit opt-in will fail to start after
+upgrading. Either opt in only for non-production environments or configure `JavaCrypto` before upgrading.
+
 The following are the configuration settings for crypto.  Notice here the _only_ thing we see is the `type`.  The `type`
 is the fully qualified class name for the `CryptoAlgebra` you will be using.  If your crypto implementation requires
 additional settings, they will be configured inside the `crypto` element, adjacent to the `type`.
