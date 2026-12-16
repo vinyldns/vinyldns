@@ -44,7 +44,7 @@ import { useZoneRecords } from "../hooks/useRecords";
 import { usePaging } from "../hooks/usePaging";
 import { formatDateTime } from "../utils/dateUtils";
 import type { Zone, AclRule } from "../types/zone";
-import type { RecordSet, RecordSetGroupChange } from "../types/record";
+import type { RecordSet } from "../types/record";
 
 type DetailTab = "records" | "recordChanges" | "zoneChanges" | "zone";
 
@@ -1035,14 +1035,6 @@ export function ZoneDetailPage() {
 
   const handleUpdateRecord = (data: Partial<RecordSet>) => {
     if (!editRecord) return;
-    const recordSetGroupChange: RecordSetGroupChange | undefined =
-      editRecord.recordSetGroupChange ??
-      (editRecord.ownerGroupId
-        ? {
-            requestedOwnerGroupId: editRecord.ownerGroupId,
-            ownershipTransferStatus: "AutoApproved",
-          }
-        : undefined);
     updateRecord(
       {
         recordSetId: editRecord.id,
@@ -1050,7 +1042,6 @@ export function ZoneDetailPage() {
           id: editRecord.id,
           zoneId: editRecord.zoneId,
           ...data,
-          ...(recordSetGroupChange && { recordSetGroupChange }),
         },
       },
       { onSuccess: () => setEditRecord(null) },

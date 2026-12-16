@@ -17,6 +17,7 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Routes, Route } from "react-router-dom";
 import { ZoneDetailPage } from "../../pages/ZoneDetailPage";
 import { renderWithProviders } from "../utils/renderWithProviders";
@@ -152,5 +153,35 @@ describe("<ZoneDetailPage />", () => {
     mockZones.getZone.mockResolvedValue({ data: { zone: null } });
     renderPage();
     expect(await screen.findByText("Zone not found.")).toBeInTheDocument();
+  });
+
+  it("does not send ownership-transfer metadata on a regular record edit", async () => {
+    const updateRecord = vi.fn();
+    recordsHook.current = baseRecordsHook({
+      updateRecord,
+      records: [
+        buildRecordSet({
+          name: "www",
+          type: "A",
+          ownerGroupId: "group-id-1",
+          recordSetGroupChange: {
+            requestedOwnerGroupId: "group-id-1",
+            ownershipTransferStatus: "AutoApproved",
+          },
+        }),
+      ],
+    });
+    renderPage();
+    await screen.findByRole("heading", { name: "example.com." });
+
+    await userEvent.click(screen.getByTitle("Edit record"));
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Save Changes/ }),
+    );
+
+    expect(updateRecord).toHaveBeenCalledTimes(1);
+    const { record } = updateRecord.mock.calls[0][0];
+    expect(record).not.toHaveProperty("recordSetGroupChange");
+    expect(record.ownerGroupId).toBe("group-id-1");
   });
 });
