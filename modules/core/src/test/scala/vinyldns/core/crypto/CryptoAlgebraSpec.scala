@@ -91,13 +91,15 @@ class CryptoAlgebraSpec extends AnyWordSpec with Matchers {
       CryptoAlgebra.load(noOpCryptoConf).unsafeRunSync() shouldBe a[NoOpCrypto]
     }
 
-    "JavaCrypto: reject config without secret key" in {
-      val missingSecretConf = ConfigFactory.parseString("""
-        type = "vinyldns.core.crypto.JavaCrypto"
+    "SECURITY: reject NoOpCrypto when allow-insecure-noop is not a boolean" in {
+      val invalidAllowValueConf = ConfigFactory.parseString("""
+        type = "vinyldns.core.crypto.NoOpCrypto"
+        allow-insecure-noop = "yes"
       """)
 
-      // Should fail because secret is required
-      an[Exception] should be thrownBy CryptoAlgebra.load(missingSecretConf).unsafeRunSync()
+      an[ConfigException.WrongType] should be thrownBy CryptoAlgebra
+        .load(invalidAllowValueConf)
+        .unsafeRunSync()
     }
   }
 }

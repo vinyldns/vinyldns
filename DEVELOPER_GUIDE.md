@@ -172,6 +172,14 @@ quickstart/quickstart-vinyldns.sh --deps-only
 
 This will start a container running in the background with necessary prerequisites.
 
+The default local configuration uses `NoOpCrypto`, which is rejected unless explicitly enabled. Before starting sbt, opt in for local development only:
+
+```shell
+export VINYLDNS_ALLOW_NOOP_CRYPTO_FOR_TESTING=true
+```
+
+This enables plaintext storage and must not be set in production. Production deployments should configure `JavaCrypto` and `CRYPTO_SECRET` instead.
+
 Once the prerequisites are running, you can start up sbt by running `sbt` from the root directory.
 
 - `project api` to change the sbt project to the API
