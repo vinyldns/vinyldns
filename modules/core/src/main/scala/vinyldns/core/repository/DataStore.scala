@@ -22,6 +22,7 @@ import vinyldns.core.domain.config.AppConfigRepository
 import vinyldns.core.domain.membership._
 import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.RepositoryName.RepositoryName
 import vinyldns.core.health.HealthCheck.HealthCheck
 import vinyldns.core.task.TaskRepository
@@ -48,7 +49,8 @@ object DataStore {
       batchChangeRepository: Option[BatchChangeRepository] = None,
       userChangeRepository: Option[UserChangeRepository] = None,
       taskRepository: Option[TaskRepository] = None,
-      appConfigRepository: Option[AppConfigRepository] = None
+      appConfigRepository: Option[AppConfigRepository] = None,
+      generateZoneRepository: Option[GenerateZoneRepository] = None
   ): DataStore =
     new DataStore(
       userRepository,
@@ -63,7 +65,8 @@ object DataStore {
       batchChangeRepository,
       userChangeRepository,
       taskRepository,
-      appConfigRepository
+      appConfigRepository,
+      generateZoneRepository
     )
 }
 
@@ -80,7 +83,8 @@ class DataStore(
     batchChangeRepository: Option[BatchChangeRepository] = None,
     userChangeRepository: Option[UserChangeRepository] = None,
     taskRepository: Option[TaskRepository] = None,
-    appConfigRepository: Option[AppConfigRepository] = None
+      appConfigRepository: Option[AppConfigRepository] = None,
+      generateZoneRepository: Option[GenerateZoneRepository] = None
 ) {
 
   lazy val dataStoreMap: Map[RepositoryName, Repository] =
@@ -97,7 +101,8 @@ class DataStore(
       batchChangeRepository.map(RepositoryName.batchChange -> _),
       userChangeRepository.map(RepositoryName.userChange -> _),
       taskRepository.map(RepositoryName.task -> _),
-      appConfigRepository.map(RepositoryName.appConfig -> _)
+      appConfigRepository.map(RepositoryName.appConfig -> _),
+      generateZoneRepository.map(RepositoryName.generateZone -> _)
     ).flatten.toMap
 
   def keys: Set[RepositoryName] = dataStoreMap.keySet

@@ -23,6 +23,7 @@ import vinyldns.core.domain.config.AppConfigRepository
 import vinyldns.core.domain.membership._
 import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataAccessorProvider, DataStore, DataStoreConfig}
 import vinyldns.core.repository.DataStoreLoader.getRepoOf
 import vinyldns.core.repository.RepositoryName._
@@ -40,7 +41,8 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       zoneChange,
       zone,
       batchChange,
-      appConfig
+      appConfig,
+      generateZone
     )
 
   def create(
@@ -57,6 +59,7 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       getRepoOf[ZoneChangeRepository](dataStores, zoneChange),
       getRepoOf[ZoneRepository](dataStores, zone),
       getRepoOf[BatchChangeRepository](dataStores, batchChange),
-      getRepoOf[AppConfigRepository](dataStores, appConfig)
+      getRepoOf[AppConfigRepository](dataStores, appConfig),
+      getRepoOf[GenerateZoneRepository](dataStores, generateZone)
     ).mapN(ApiDataAccessor)
 }

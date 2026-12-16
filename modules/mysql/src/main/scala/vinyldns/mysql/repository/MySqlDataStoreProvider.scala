@@ -65,6 +65,7 @@ class MySqlDataStoreProvider extends DataStoreProvider {
     val userChanges = Some(new MySqlUserChangeRepository())
     val task = Some(new MySqlTaskRepository())
     val appConfig = Some(new MySqlAppConfigRepository())
+    val generateZones = Some(new MySqlGenerateZoneRepository())
     DataStore(
       zoneRepository = zones,
       batchChangeRepository = batchChanges,
@@ -78,7 +79,8 @@ class MySqlDataStoreProvider extends DataStoreProvider {
       groupChangeRepository = groupChanges,
       userChangeRepository = userChanges,
       taskRepository = task,
-      appConfigRepository = appConfig
+      appConfigRepository = appConfig,
+      generateZoneRepository = generateZones
     )
   }
 

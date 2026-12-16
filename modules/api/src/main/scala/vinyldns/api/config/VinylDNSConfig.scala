@@ -28,6 +28,7 @@ import vinyldns.api.metrics.APIMetricsSettings
 import vinyldns.core.crypto.CryptoAlgebra
 import vinyldns.core.domain.backend.BackendConfigs
 import vinyldns.core.domain.zone.ConfiguredDnsConnections
+import vinyldns.core.domain.zone.generate.DnsProviderApiConnection
 import vinyldns.core.notifier.NotifierConfig
 import vinyldns.core.queue.MessageQueueConfig
 import vinyldns.core.repository.DataStoreConfig
@@ -40,6 +41,7 @@ final case class StartupConfig(
                                 notifierConfigs: List[NotifierConfig],
                                 dataStoreConfigs: List[DataStoreConfig],
                                 configuredDnsConnections: ConfiguredDnsConnections,
+                                dnsProviderApiConnection: DnsProviderApiConnection,
                                 apiMetricSettings: APIMetricsSettings,
                                 crypto: CryptoAlgebra
                               )
@@ -80,10 +82,10 @@ final case class VinylDNSConfig private (
   val notifierConfigs: List[NotifierConfig] = startup.notifierConfigs
   val dataStoreConfigs: List[DataStoreConfig] = startup.dataStoreConfigs
   val configuredDnsConnections: ConfiguredDnsConnections = startup.configuredDnsConnections
+  val dnsProviderApiConnection: DnsProviderApiConnection = startup.dnsProviderApiConnection
   val apiMetricSettings: APIMetricsSettings = startup.apiMetricSettings
   val crypto: CryptoAlgebra = startup.crypto
 }
-
 object VinylDNSConfig {
 
   private def loadIO[A](
@@ -144,6 +146,7 @@ object VinylDNSConfig {
       cryptoConfig <- IO(config.getConfig("vinyldns.crypto"))
       crypto <- CryptoAlgebra.load(cryptoConfig)
       connections <- ConfiguredDnsConnections.load(config, cryptoConfig)
+      dnsProviderApiConnection <- IO(DnsProviderApiConnection.load(config, crypto))
       metricSettings <- loadIO[APIMetricsSettings](config, "vinyldns.metrics")
     } yield VinylDNSConfig(
       runtime = RuntimeConfig(
@@ -164,6 +167,7 @@ object VinylDNSConfig {
         notifierConfigs,
         dataStoreConfigs,
         connections,
+        dnsProviderApiConnection,
         metricSettings,
         crypto
       )

@@ -43,35 +43,37 @@ class DataStoreLoaderSpec
   val enabled = Some(placeholderConfig)
 
   val allEnabledReposConfig = RepositoriesConfig(
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled,
-    enabled
+    user = enabled,
+    group = enabled,
+    membership = enabled,
+    groupChange = enabled,
+    recordSet = enabled,
+    recordChange = enabled,
+    recordSetCache = enabled,
+    zoneChange = enabled,
+    zone = enabled,
+    batchChange = enabled,
+    userChange = enabled,
+    task = enabled,
+    appConfig = enabled,
+    generateZone = enabled
   )
 
   val allDisabledReposConfig = RepositoriesConfig(
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None,
-    None
+    user = None,
+    group = None,
+    membership = None,
+    groupChange = None,
+    recordSet = None,
+    recordChange = None,
+    recordSetCache = None,
+    zoneChange = None,
+    zone = None,
+    batchChange = None,
+    userChange = None,
+    task = None,
+    appConfig = None,
+    generateZone = None
   )
 
   val goodConfig = DataStoreConfig(

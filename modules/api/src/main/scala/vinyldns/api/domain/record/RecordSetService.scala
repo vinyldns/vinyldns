@@ -27,6 +27,7 @@ import vinyldns.core.domain.zone.{Zone, ZoneCommandResult, ZoneRepository}
 import vinyldns.core.queue.MessageQueue
 import cats.data._
 import cats.effect.IO
+import cats.implicits._
 import org.slf4j.{Logger, LoggerFactory}
 import org.xbill.DNS.ReverseMap
 import vinyldns.api.config.{DottedHostsConfig, HighValueDomainConfig, RuntimeVinylDNSConfig, ZoneAuthConfigs}
@@ -223,13 +224,14 @@ class RecordSetService(
     } yield change
 
   def deleteRecordSet(
-                       recordSetId: String,
-                       zoneId: String,
-                       auth: AuthPrincipal
-                     ): Result[ZoneCommandResult] =
+                        recordSetId: String,
+                        zoneId: String,
+                        auth: AuthPrincipal
+                      ): Result[ZoneCommandResult] =
     for {
-      zone <- getZone(zoneId)
       existing <- getRecordSet(recordSetId)
+      _ <- recordSetBelongsToZone(existing, zoneId).toResult
+      zone <- getZone(zoneId)
       _ <- isNotHighValueDomain(existing, zone, highValueDomainConfig).toResult
       _ <- canDeleteRecordSet(auth, existing.name, existing.typ, zone, existing.ownerGroupId).toResult
       _ <- notPending(existing).toResult
@@ -558,7 +560,8 @@ class RecordSetService(
           recordTypeFilter,
           recordOwnerGroupFilter,
           nameSort,
-          recordTypeSort
+          recordTypeSort,
+          None
         )
         .toResult[ListRecordSetResults]
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -574,7 +577,8 @@ class RecordSetService(
       recordNameFilter,
       recordSetResults.recordTypeFilter,
       recordSetResults.recordOwnerGroupFilter,
-      recordSetResults.nameSort
+      recordSetResults.nameSort,
+      None
     )
 
   /**
@@ -612,7 +616,8 @@ class RecordSetService(
           Some(formattedRecordNameFilter),
           recordTypeFilter,
           recordOwnerGroupFilter,
-          nameSort
+          nameSort,
+          None
         ).toResult[ListRecordSetResults]
       } else {
         // Search the record table directly
@@ -624,7 +629,8 @@ class RecordSetService(
           recordTypeFilter,
           recordOwnerGroupFilter,
           nameSort,
-          recordTypeSort
+          recordTypeSort,
+          None
         ).toResult[ListRecordSetResults]
       }
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -640,7 +646,8 @@ class RecordSetService(
       recordNameFilter,
       recordSetResults.recordTypeFilter,
       recordSetResults.recordOwnerGroupFilter,
-      recordSetResults.nameSort
+      recordSetResults.nameSort,
+      recordSetResults.totalCount
     )
   }
 
@@ -667,7 +674,8 @@ class RecordSetService(
           recordTypeFilter,
           recordOwnerGroupFilter,
           nameSort,
-          recordTypeSort
+          recordTypeSort,
+          None
         )
         .toResult[ListRecordSetResults]
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -688,6 +696,7 @@ class RecordSetService(
 
   def getRecordSetChange(
                           zoneId: String,
+                          rsId: String,
                           changeId: String,
                           authPrincipal: AuthPrincipal
                         ): Result[RecordSetChange] =
@@ -699,8 +708,14 @@ class RecordSetService(
           RecordSetChangeNotFoundError(
             s"Unable to find record set change with id $changeId in zone ${zone.name}"
           )
-        )
-        .toResult[RecordSetChange]
+        ).toResult[RecordSetChange]
+      _ <- if (change.recordSet.id == rsId) {
+        ().toResult
+      } else {
+        Left(RecordSetNotFoundError(
+          s"RecordSet with id $rsId does not exist."
+        )).toResult
+      }
       _ <- canViewRecordSet(
         authPrincipal,
         change.recordSet.name,
@@ -716,14 +731,14 @@ class RecordSetService(
                             maxItems: Int = 100,
                             authPrincipal: AuthPrincipal
                           ): Result[ListRecordSetChangesResponse] =
-      for {
-        zone <- getZone(zoneId)
-        _ <- canSeeZone(authPrincipal, zone).toResult
-        recordSetChangesResults <- recordChangeRepository
-          .listRecordSetChanges(Some(zone.id), startFrom, maxItems, None, None)
-          .toResult[ListRecordSetChangesResults]
-        recordSetChangesInfo <- buildRecordSetChangeInfo(recordSetChangesResults.items)
-      } yield ListRecordSetChangesResponse(zoneId, recordSetChangesResults, recordSetChangesInfo)
+    for {
+      zone <- getZone(zoneId)
+      _ <- canSeeZone(authPrincipal, zone).toResult
+      recordSetChangesResults <- recordChangeRepository
+        .listRecordSetChanges(Some(zone.id), startFrom, maxItems, None, None)
+        .toResult[ListRecordSetChangesResults]
+      recordSetChangesInfo <- buildRecordSetChangeInfo(recordSetChangesResults.items)
+    } yield ListRecordSetChangesResponse(zoneId, recordSetChangesResults, recordSetChangesInfo)
 
   def listRecordSetChangeHistory(
                             zoneId: Option[String] = None,
@@ -743,16 +758,24 @@ class RecordSetService(
     } yield ListRecordSetHistoryResponse(zoneId, recordSetChangesResults, recordSetChangesInfo)
 
   def listFailedRecordSetChanges(
-                                  authPrincipal: AuthPrincipal,
-                                  zoneId: Option[String] = None,
-                                  startFrom: Int= 0,
-                                  maxItems: Int = 100
-                                ): Result[ListFailedRecordSetChangesResponse] =
+                                   authPrincipal: AuthPrincipal,
+                                   zoneId: Option[String] = None,
+                                   startFrom: Int= 0,
+                                   maxItems: Int = 100
+                                 ): Result[ListFailedRecordSetChangesResponse] =
     for {
+      _ <- zoneId match {
+        case Some(id) =>
+          for {
+            zone <- getZone(id)
+            _ <- canSeeZone(authPrincipal, zone).toResult
+          } yield ()
+        case None => ().toResult
+      }
       recordSetChangesFailedResults <- recordChangeRepository
         .listFailedRecordSetChanges(zoneId, maxItems, startFrom)
         .toResult[ListFailedRecordSetChangesResults]
-      _ <- zoneAccess(recordSetChangesFailedResults.items, authPrincipal).toResult
+      _ <- zoneAccess(recordSetChangesFailedResults.items, authPrincipal)
     } yield
       ListFailedRecordSetChangesResponse(
         recordSetChangesFailedResults.items,
@@ -763,10 +786,8 @@ class RecordSetService(
   def zoneAccess(
                   RecordSetCh: List[RecordSetChange],
                   auth: AuthPrincipal
-                ): List[Result[Unit]] =
-    RecordSetCh.map { zn =>
-      canSeeZone(auth, zn.zone).toResult
-    }
+                ): Result[Unit] =
+    RecordSetCh.traverse_(zn => canSeeZone(auth, zn.zone).toResult)
 
   def getZone(zoneId: String): Result[Zone] =
     zoneRepository
@@ -849,6 +870,11 @@ class RecordSetService(
     } yield group
     ownerGroup.value.toResult
   }
+
+  private def recordSetBelongsToZone(recordSet: RecordSet, zoneId: String): Either[Throwable, Unit] =
+    ensuring(
+      RecordSetNotFoundError(s"RecordSet with id ${recordSet.id} does not exist in zone $zoneId.")
+    )(recordSet.zoneId == zoneId)
 
   def recordSetDoesNotExist(
                              backendConnection: Zone => Backend,

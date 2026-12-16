@@ -35,6 +35,7 @@ import vinyldns.core.domain.record.{
   RecordSetRepository
 }
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataStore, DataStoreConfig, RepositoriesConfig}
 
 class ApiDataAccessorProviderSpec
@@ -48,21 +49,22 @@ class ApiDataAccessorProviderSpec
     val placeholderConfig: Config = ConfigFactory.parseString("{}")
     val enabled = Some(placeholderConfig)
 
-    val allEnabledReposConfig = RepositoriesConfig(
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled
-    )
+        val allEnabledReposConfig = RepositoriesConfig(
+      user = enabled,
+      group = enabled,
+      membership = enabled,
+      groupChange = enabled,
+      recordSet = enabled,
+      recordChange = enabled,
+      recordSetCache = enabled,
+      zoneChange = enabled,
+      zone = enabled,
+      batchChange = enabled,
+      userChange = None,
+      task = None,
+      appConfig = enabled,
+      generateZone = enabled
+        )
 
     val user = mock[UserRepository]
     val group = mock[GroupRepository]
@@ -76,6 +78,7 @@ class ApiDataAccessorProviderSpec
     val zone = mock[ZoneRepository]
     val batchChange = mock[BatchChangeRepository]
     val appConfig = mock[AppConfigRepository]
+    val generateZone = mock[GenerateZoneRepository]
 
     "create an accessor if all repos can be pulled from the right datastore" in {
       val enabledConfig =
@@ -92,12 +95,9 @@ class ApiDataAccessorProviderSpec
         Some(zoneChange),
         Some(zone),
         Some(batchChange),
-        None,  // userChangeRepository
-        None,  // taskRepository
-        Some(appConfig)
+        appConfigRepository = Some(appConfig),
+        generateZoneRepository = Some(generateZone)
       )
-
-      println(ApiDataAccessorProvider.create(List((enabledConfig, enabledDataStore))))
 
       ApiDataAccessorProvider.create(List((enabledConfig, enabledDataStore))) should be(valid)
     }

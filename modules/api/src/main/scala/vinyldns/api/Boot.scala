@@ -18,8 +18,8 @@ package vinyldns.api
 
 import akka.actor.ActorSystem
 import akka.http.scaladsl.Http
-import akka.stream.{Materializer, ActorMaterializer}
-import cats.effect.{Timer, IO, ContextShift}
+import akka.stream.{ActorMaterializer, Materializer}
+import cats.effect.{ContextShift, IO, Timer}
 import cats.data.NonEmptyList
 import fs2.concurrent.SignallingRef
 import io.prometheus.client.CollectorRegistry
@@ -36,17 +36,18 @@ import vinyldns.api.domain.membership._
 import vinyldns.api.domain.record.RecordSetService
 import vinyldns.api.domain.zone._
 import vinyldns.api.metrics.APIMetrics
-import vinyldns.api.repository.{ApiDataAccessorProvider, ApiDataAccessor, TestDataLoader}
+import vinyldns.api.repository.{ApiDataAccessor, ApiDataAccessorProvider, TestDataLoader}
 import vinyldns.api.route.VinylDNSService
 import vinyldns.core.VinylDNSMetrics
 import vinyldns.core.health.HealthService
-import vinyldns.core.queue.{MessageQueueLoader, MessageCount}
+import vinyldns.core.queue.{MessageCount, MessageQueueLoader}
 
 import scala.concurrent.{ExecutionContext, Future}
 import scala.concurrent.duration._
 import scala.io.{Codec, Source}
 import vinyldns.core.notifier.NotifierLoader
 import vinyldns.core.repository.DataStoreLoader
+
 import java.util.concurrent.{Executors, ScheduledExecutorService, TimeUnit}
 
 object Boot extends App {
@@ -182,6 +183,15 @@ object Boot extends App {
         vinyldnsConfig.crypto,
         membershipService
       )
+      val generateZoneService = GenerateZoneService(
+        repositories,
+        zoneValidations,
+        recordAccessValidations,
+        vinyldnsConfig.crypto,
+        membershipService,
+        vinyldnsConfig.dnsProviderApiConnection,
+        GenerateZoneService.providerBlocker()
+      )
       val healthService = new HealthService(
         messageQueue.healthCheck :: backendResolver.healthCheck(
           vinyldnsConfig.serverConfig.healthCheckTimeout
@@ -212,6 +222,7 @@ object Boot extends App {
         processingSignal,
         zoneService,
         appConfigService,
+        generateZoneService,
         healthService,
         recordSetService,
         batchChangeService,

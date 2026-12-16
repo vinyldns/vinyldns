@@ -21,6 +21,7 @@ import vinyldns.core.domain.config.AppConfigRepository
 import vinyldns.core.domain.membership.{GroupChangeRepository, GroupRepository, MembershipRepository, UserRepository}
 import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
+import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.DataAccessor
 
 final case class ApiDataAccessor(
@@ -34,5 +35,6 @@ final case class ApiDataAccessor(
     zoneChangeRepository: ZoneChangeRepository,
     zoneRepository: ZoneRepository,
     batchChangeRepository: BatchChangeRepository,
-    appConfigRepository: AppConfigRepository
+    appConfigRepository: AppConfigRepository,
+    generateZoneRepository: GenerateZoneRepository
 ) extends DataAccessor
