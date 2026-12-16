@@ -19,7 +19,7 @@
 angular.module('service.records', [])
     .service('recordsService', function ($http, utilityService) {
 
-        this.listRecordSetData = function (limit, startFrom, nameFilter, typeFilter, nameSort, ownerGroupFilter) {
+        this.listRecordSetData = function (limit, startFrom, nameFilter, typeFilter, nameSort, ownerGroupFilter, skipLoader) {
             if (typeFilter == "") {
                 typeFilter = null;
             }
@@ -40,22 +40,23 @@ angular.module('service.records', [])
                 "recordOwnerGroupFilter": ownerGroupFilter
             };
             var url = utilityService.urlBuilder("/api/recordsets", params);
-
+            let promis = $http.get(url);
+            
 
             let loader = $("#loader");
-            loader.modal({
-                             backdrop: "static", //remove ability to close modal with click
-                             keyboard: false, //remove option to close with keyboard
-                             show: true //Display loader!
-                             });
-            let promis = $http.get(url);
-            // What?
-            promis.then(()=>loader.modal("hide"), ()=>loader.modal("hide"))
-
+            if (!skipLoader) {
+                loader.modal({
+                                backdrop: "static", //remove ability to close modal with click
+                                keyboard: false, //remove option to close with keyboard
+                                show: true //Display loader!
+                                });
+                promis.then(()=>loader.modal("hide"), ()=>loader.modal("hide"))
+            }
             return promis
         };
 
-        this.listRecordSetsByZone = function (id, limit, startFrom, nameFilter, typeFilter, nameSort, recordTypeSort) {
+        this.listRecordSetsByZone = function (id, limit, startFrom, nameFilter, typeFilter, nameSort, recordTypeSort, showLoader) {
+            if (showLoader === undefined) { showLoader = true; }
             if (nameFilter == "") {
                 nameFilter = null;
             }
@@ -77,7 +78,17 @@ angular.module('service.records', [])
                 "recordTypeSort": recordTypeSort
             };
             var url = utilityService.urlBuilder("/api/zones/"+id+"/recordsets", params);
-            return $http.get(url);
+            let promis = $http.get(url);
+            if (showLoader) {
+                let loader = $("#loader");
+                loader.modal({
+                              backdrop: "static", //remove ability to close modal with click
+                              keyboard: false, //remove option to close with keyboard
+                              show: true //Display loader!
+                              });
+                promis.then(()=>loader.modal("hide"), ()=>loader.modal("hide"));
+            }
+            return promis;
         };
 
         this.getRecordSet = function (rsid) {
@@ -124,9 +135,10 @@ angular.module('service.records', [])
             return $http.get(url);
         };
 
-        this.listRecordSetChangeHistory = function (maxItems, startFrom, fqdn, recordType) {
+        this.listRecordSetChangeHistory = function (zoneId, maxItems, startFrom, fqdn, recordType) {
             var url = '/api/recordsetchange/history';
             var params = {
+                "zoneId": zoneId,
                 "maxItems": maxItems,
                 "startFrom": startFrom,
                 "fqdn": fqdn,
@@ -270,7 +282,10 @@ angular.module('service.records', [])
                 "id": record.id,
                 "name": record.name,
                 "type": record.type,
-                "ttl": Number(record.ttl)
+                "ttl": Number(record.ttl),
+                "isCurrentRecordSetOwner": record.isCurrentRecordSetOwner,
+                "recordSetGroupChange": record.recordSetGroupChange
+
             };
             switch (record.type) {
                 case 'A':

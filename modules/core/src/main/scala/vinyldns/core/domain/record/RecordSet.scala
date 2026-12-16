@@ -16,8 +16,9 @@
 
 package vinyldns.core.domain.record
 
-import java.util.UUID
+import vinyldns.core.domain.record.OwnershipTransferStatus.OwnershipTransferStatus
 
+import java.util.UUID
 import java.time.Instant
 
 object RecordType extends Enumeration {
@@ -31,6 +32,15 @@ object RecordType extends Enumeration {
 object RecordSetStatus extends Enumeration {
   type RecordSetStatus = Value
   val Active, Inactive, Pending, PendingUpdate, PendingDelete = Value
+}
+
+object OwnershipTransferStatus extends Enumeration {
+  type OwnershipTransferStatus = Value
+  val AutoApproved, Cancelled, ManuallyApproved, ManuallyRejected, Requested, PendingReview, None = Value
+
+  def isStatus(status: String): Boolean =
+    OwnershipTransferStatus.values.find(value => value.toString == status.replace("\"","")).isDefined
+
 }
 
 import RecordSetStatus._
@@ -48,6 +58,7 @@ case class RecordSet(
     id: String = UUID.randomUUID().toString,
     account: String = "system",
     ownerGroupId: Option[String] = None,
+    recordSetGroupChange: Option[OwnershipTransfer] = None,
     fqdn: Option[String] = None
 ) {
 
@@ -69,10 +80,24 @@ case class RecordSet(
     sb.append("account=\"").append(account).append("\"; ")
     sb.append("status=\"").append(status.toString).append("\"; ")
     sb.append("records=\"").append(records.toString).append("\"; ")
-    sb.append("ownerGroupId=\"").append(ownerGroupId).append("\"")
+    sb.append("ownerGroupId=\"").append(ownerGroupId).append("\"; ")
+    sb.append("recordSetGroupChange=\"").append(recordSetGroupChange.toString).append("\"; ")
     sb.append("fqdn=\"").append(fqdn).append("\"")
     sb.append("]")
 
     sb.toString
   }
 }
+case class OwnershipTransfer(
+                              ownershipTransferStatus: OwnershipTransferStatus,
+                              requestedOwnerGroupId: Option[String] = None
+                            ){
+  override def toString: String = {
+    val sb = new StringBuilder
+    sb.append("OwnershipTransfer: [")
+    sb.append("ownershipTransferStatus=\"").append(ownershipTransferStatus.toString).append("\"; ")
+    sb.append("requestedOwnerGroupId=\"").append(requestedOwnerGroupId.toString).append("\"")
+    sb.append("]")
+    sb.toString
+  }}
+

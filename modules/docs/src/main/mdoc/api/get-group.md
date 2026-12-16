@@ -6,11 +6,17 @@ section: "api"
 
 # Get Group
 
-Gets a group that you are a part of
+Gets a group that you are a part of.
 
 #### HTTP REQUEST
 
 > GET /groups/{groupId}
+
+#### EXAMPLE HTTP REQUEST
+
+```http
+GET /groups/6f8afcda-7529-4cad-9f2d-76903f4b1aca
+```
 
 #### HTTP RESPONSE TYPES
 

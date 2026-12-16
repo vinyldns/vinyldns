@@ -715,11 +715,98 @@ class RecordSetValidationsSpec
         val rs = sharedZoneRecord.copy(ownerGroupId = Some(dummyGroup.id))
         canSuperUserUpdateOwnerGroup(existing, rs, zone, superUserAuth) should be(false)
       }
-      "return false when record owner group is NOT the only field changed in the updated record" in {
+      /*"return false when record owner group is NOT the only field changed in the updated record" in {
         val zone = sharedZone
         val existing = sharedZoneRecord.copy(ownerGroupId = Some(okGroup.id), records = List(AData("10.1.1.1")))
         val rs = sharedZoneRecord.copy(ownerGroupId = Some(dummyGroup.id), records = List(AData("10.1.1.2")))
         canSuperUserUpdateOwnerGroup(existing, rs, zone, superUserAuth) should be(false)
+      }*/
+
+      "return true when record owner group is NOT the only field changed in the updated record" in {
+        val zone = sharedZone
+        val existing = sharedZoneRecord.copy(ownerGroupId = Some(okGroup.id), records = List(AData("10.1.1.1")))
+        val rs = sharedZoneRecord.copy(ownerGroupId = Some(dummyGroup.id), records = List(AData("10.1.1.2")))
+        canSuperUserUpdateOwnerGroup(existing, rs, zone, superUserAuth) should be(true)
+      }
+    }
+    "unchangedRecordSet" should {
+      "return invalid request when given zone ID does not match existing recordset zone ID" in {
+        val existing = rsOk
+        val rs = rsOk.copy(zoneId = "not-real")
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given record type does not match existing recordset record type" in {
+        val existing = rsOk
+        val rs = rsOk.copy(typ = RecordType.AAAA)
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given records does not match existing recordset records" in {
+        val existing = rsOk
+        val rs = rsOk.copy(records = List(AData("10.1.1.0")))
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given recordset id does not match existing recordset ID" in {
+        val existing = rsOk
+        val rs = rsOk.copy(id = abcRecord.id)
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given recordset name does not match existing recordset name" in {
+        val existing = rsOk
+        val rs = rsOk.copy(name = "abc")
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given owner group ID does not match existing recordset owner group ID" in {
+        val existing = rsOk
+        val rs = rsOk.copy(ownerGroupId = Some(abcGroup.id))
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+      "return invalid request when given ttl does not match existing recordset ttl" in {
+        val existing = rsOk
+        val rs = rsOk.copy(ttl = 3000)
+        val error = leftValue(unchangedRecordSet(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet's if user not a member of ownership group. User can only request for ownership transfer"
+      }
+    }
+    "recordSetOwnershipApproveStatus" should {
+      "return invalid request when given ownership transfer does not match OwnershipTransferStatus as ManuallyRejected" in {
+        val rs = rsOk.copy(recordSetGroupChange = Some(ownershipTransfer.copy(OwnershipTransferStatus.ManuallyRejected)))
+        val error = leftValue(recordSetOwnershipApproveStatus(rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet Ownership Status when request is cancelled."
+      }
+      "return invalid request when given ownership transfer does not match OwnershipTransferStatus as ManuallyApproved" in {
+        val rs = rsOk.copy(recordSetGroupChange = Some(ownershipTransfer.copy(OwnershipTransferStatus.ManuallyApproved)))
+        val error = leftValue(recordSetOwnershipApproveStatus(rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet Ownership Status when request is cancelled."
+      }
+      "return invalid request when given ownership transfer does not match OwnershipTransferStatus as AutoApproved" in {
+        val rs = rsOk.copy(recordSetGroupChange = Some(ownershipTransfer.copy(OwnershipTransferStatus.AutoApproved)))
+        val error = leftValue(recordSetOwnershipApproveStatus(rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet Ownership Status when request is cancelled."
+      }
+    }
+    "unchangedRecordSetOwnershipStatus" should {
+      "return invalid request when given ownership transfer status does not match existing recordset ownership transfer status for non shared zones" in {
+        val existing = rsOk
+        val rs = rsOk.copy(recordSetGroupChange = Some(ownershipTransfer.copy(OwnershipTransferStatus.AutoApproved)))
+        val error = leftValue(unchangedRecordSetOwnershipStatus(existing, rs))
+        error shouldBe an[InvalidRequest]
+        error.getMessage() shouldBe "Cannot update RecordSet Ownership Status when zone is not shared."
       }
     }
   }

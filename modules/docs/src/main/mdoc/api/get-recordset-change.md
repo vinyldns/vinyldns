@@ -7,11 +7,17 @@ section: "api"
 # Get RecordSet Change
 
 RecordSet changes (Create, Update, Delete) are not immediately applied to the DNS backend; they are queued up for processing.  Most changes are applied within a few seconds.
-When you submit a change for processing, the response is a Change model.  You can use the information in that change model in order to poll for the status of the change until it completes (status = Complete) or fails (status = Failed)
+When you submit a change for processing, the response is a Change model.  You can use the information in that change model in order to poll for the status of the change until it completes (status = Complete) or fails (status = Failed).
 
 #### HTTP REQUEST
 
 > GET /zones/{zoneId}/recordsets/{recordSetId}/changes/{recordChangeId}
+
+#### EXAMPLE HTTP REQUEST
+
+```http
+GET /zones/2467dc05-68eb-4498-a9d5-78d24bb0893c/recordsets/9a41b99c-8e67-445f-bcf3-f9c7cd1f2357/changes/fef81f0b-f439-462d-88df-c773d3686c9b
+```
 
 #### HTTP RESPONSE TYPES
 

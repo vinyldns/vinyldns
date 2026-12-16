@@ -37,14 +37,13 @@ angular.module('controller.zones', [])
 
     $scope.query = "";
     $scope.includeReverse = true;
-
     $scope.keyAlgorithms = ['HMAC-MD5', 'HMAC-SHA1', 'HMAC-SHA224', 'HMAC-SHA256', 'HMAC-SHA384', 'HMAC-SHA512'];
 
     // Paging status for zone sets
     var zonesPaging = pagingService.getNewPagingParams(100);
     var allZonesPaging = pagingService.getNewPagingParams(100);
-    var myDeleteZonesPaging = pagingService.getNewPagingParams(100);
-    var allDeleteZonesPaging = pagingService.getNewPagingParams(100);
+    var myDeletedZonesPaging = pagingService.getNewPagingParams(100);
+    var allDeletedZonesPaging = pagingService.getNewPagingParams(100);
     profileService.getAuthenticatedUserData().then(function (results) {
         if (results.data) {
             $scope.profile = results.data;
@@ -55,13 +54,28 @@ angular.module('controller.zones', [])
         $scope.profile.active = 'zones';
     });
 
-    $scope.resetCurrentZone = function () {
-        $scope.currentZone = {};
-        $scope.validDomains();
-        if($scope.myGroups && $scope.myGroups.length) {
-            $scope.currentZone.adminGroupId = $scope.myGroups[0].id;
+    $scope.validDomains = function getValidEmailDomains() {
+        function success(response) {
+            $log.debug('zonesService::listEmailDomains-success', response);
+            return $scope.validEmailDomains = response.data;
         }
 
+        return groupsService
+            .listEmailDomains($scope.ignoreAccess, $scope.query)
+            .then(success)
+            .catch(function (error) {
+                handleError(error, 'zonesService::listEmailDomains-failure');
+            });
+    };
+
+    $scope.resetCurrentZone = function () {
+        $scope.currentZone = {};
+        if (typeof $scope.validDomains === 'function') {
+            $scope.validDomains();
+        }
+        if($scope.myGroups && $scope.myGroups.length) {
+                $scope.currentZone.adminGroupId = $scope.myGroups[0].id;
+        }
         $scope.currentZone.connection = {};
         $scope.currentZone.transferConnection = {};
     };
@@ -95,43 +109,59 @@ angular.module('controller.zones', [])
     };
 
     $.zoneAutocompleteSearch = function() {
-        // Autocomplete for zone search
+        var zoneSearch = '.zone-search-text';
         $(".zone-search-text").autocomplete({
-          source: function( request, response ) {
-            $.ajax({
-              url: "/api/zones?maxItems=100",
-              dataType: "json",
-              data: {nameFilter: request.term, ignoreAccess: $scope.ignoreAccess},
-              success: function(data) {
-                  const search =  JSON.parse(JSON.stringify(data));
-                  response($.map(search.zones, function(zone) {
-                  return {value: zone.name, label: zone.name}
-                  }))
-              }
-            });
-          },
-          minLength: 1,
-          select: function (event, ui) {
-              $scope.query = ui.item.value;
-              $(".zone-search-text").val(ui.item.value);
-              return false;
+            source: function(request, response) {
+                $.ajax({
+                    url: "/api/zones?maxItems=100",
+                    dataType: "json",
+                    data: {
+                        nameFilter: request.term,
+                        ignoreAccess: $scope.ignoreAccess
+                    },
+                    success: function(data) {
+                        if (data && Array.isArray(data.zones)) {
+                            response(data.zones.map(zone => ({
+                                label: zone.name,
+                                value: zone.name
+                            })));
+                        } else {
+                            response([]);
+                        }
+                    },
+                    error: function(xhr, status, error) {
+                        console.error('Error fetching zones:', error);
+                        response([]);
+                    }
+                });
             },
-          open: function() {
-            $(this).removeClass("ui-corner-all").addClass("ui-corner-top");
-          },
-          close: function() {
-            $(this).removeClass("ui-corner-top").addClass("ui-corner-all");
-          }
+            minLength: 1,
+            select: function(event, ui) {
+                $scope.$apply(function() {
+                    $scope.query = ui.item.value;
+                });
+                $(this).val(ui.item.value);
+                return false;
+            },
+            open: function() {
+                $(this).removeClass("ui-corner-all").addClass("ui-corner-top");
+            },
+            close: function() {
+                $(this).removeClass("ui-corner-top").addClass("ui-corner-all");
+            }
         });
+
+        vinyldnsAutocomplete.applyRenderer($(zoneSearch));
     };
 
     // Should be the default autocomplete search result option
     $.zoneAutocompleteSearch();
-
+    
     $('.isGroupSearch').change(function() {
+        var zoneSearch = '.zone-search-text';
         if(this.checked) {
             // Autocomplete for search by admin group
-            $(".zone-search-text").autocomplete({
+            var zoneSearch = $(".zone-search-text").autocomplete({
               source: function( request, response ) {
                 $.ajax({
                   url: "/api/groups?maxItems=100&abridged=true",
@@ -147,8 +177,10 @@ angular.module('controller.zones', [])
               },
               minLength: 1,
               select: function (event, ui) {
-                  $scope.query = ui.item.value;
-                  $(".zone-search-text").val(ui.item.value);
+                  $scope.$apply(function() {
+                      $scope.query = ui.item.value;
+                  });
+                  $(this).val(ui.item.value);
                   return false;
                 },
               open: function() {
@@ -158,24 +190,19 @@ angular.module('controller.zones', [])
                 $(this).removeClass("ui-corner-top").addClass("ui-corner-all");
               }
             });
+
+            vinyldnsAutocomplete.applyRenderer($(zoneSearch));
         } else {
             $.zoneAutocompleteSearch();
         }
     });
 
-    // Autocomplete text-highlight
-    $.ui.autocomplete.prototype._renderItem = function(ul, item) {
-            let txt = String(item.label).replace(new RegExp(this.term, "gi"),"<b>$&</b>");
-            return $("<li></li>")
-                  .data("ui-autocomplete-item", item.value)
-                  .append("<div>" + txt + "</div>")
-                  .appendTo(ul);
-    };
-
     /* Refreshes zone data set and then re-displays */
     $scope.refreshZones = function () {
         zonesPaging = pagingService.resetPaging(zonesPaging);
         allZonesPaging = pagingService.resetPaging(allZonesPaging);
+        myDeletedZonesPaging = pagingService.resetPaging(myDeletedZonesPaging);
+        allDeletedZonesPaging = pagingService.resetPaging(allDeletedZonesPaging);
 
         zonesService
             .getZones(zonesPaging.maxItems, undefined, $scope.query, $scope.searchByAdminGroup, false, $scope.includeReverse)
@@ -203,27 +230,26 @@ angular.module('controller.zones', [])
             });
 
         zonesService
-                    .getDeletedZones(myDeleteZonesPaging.maxItems, undefined, $scope.query, false)
-                    .then(function (response) {
-                        $log.debug('zonesService::getMyDeletedZones-success (' + response.data.zonesDeletedInfo.length + ' zones)');
-                        myDeleteZonesPaging.next = response.data.nextId;
-                        updateMyDeletedZoneDisplay(response.data.zonesDeletedInfo);
-                    })
-                    .catch(function (error) {
-                        handleError(error, 'zonesService::getDeletedZones-failure');
-                    });
+            .getDeletedZones(myDeletedZonesPaging.maxItems, undefined, $scope.query, false)
+            .then(function (response) {
+                $log.debug('zonesService::getMyDeletedZones-success (' + response.data.zonesDeletedInfo.length + ' zones)');
+                myDeletedZonesPaging.next = response.data.nextId;
+                updateMyDeletedZoneDisplay(response.data.zonesDeletedInfo);
+            })
+            .catch(function (error) {
+                handleError(error, 'zonesService::getDeletedZones-failure');
+            });
 
         zonesService
-                    .getDeletedZones(allDeleteZonesPaging.maxItems, undefined, $scope.query, true)
-                    .then(function (response) {
-                        $log.debug('zonesService::getAllDeletedZones-success (' + response.data.zonesDeletedInfo.length + ' zones)');
-                        allDeleteZonesPaging.next = response.data.nextId;
-                        updateAllDeletedZoneDisplay(response.data.zonesDeletedInfo);
-                    })
-                    .catch(function (error) {
-                        handleError(error, 'zonesService::getDeletedZones-failure');
-                    });
-
+            .getDeletedZones(allDeletedZonesPaging.maxItems, undefined, $scope.query, true)
+            .then(function (response) {
+                $log.debug('zonesService::getAllDeletedZones-success (' + response.data.zonesDeletedInfo.length + ' zones)');
+                allDeletedZonesPaging.next = response.data.nextId;
+                updateAllDeletedZoneDisplay(response.data.zonesDeletedInfo);
+            })
+            .catch(function (error) {
+                handleError(error, 'zonesService::getDeletedZones-failure');
+            });
     };
 
     function updateMyDeletedZoneDisplay (myDeletedZones) {
@@ -270,19 +296,6 @@ angular.module('controller.zones', [])
             $("td.dataTables_empty").show();
         }
     }
-    $scope.validDomains=function getValidEmailDomains() {
-                function success(response) {
-                    $log.debug('zonesService::listEmailDomains-success', response);
-                    return $scope.validEmailDomains = response.data;
-                }
-
-                return groupsService
-                    .listEmailDomains($scope.ignoreAccess, $scope.query)
-                    .then(success)
-                    .catch(function (error) {
-                        handleError(error, 'zonesService::listEmailDomains-failure');
-                    });
-            }
 
     /* Set total number of zones  */
 
@@ -333,9 +346,9 @@ angular.module('controller.zones', [])
              case 'allZones':
                  return pagingService.getPanelTitle(allZonesPaging);
              case 'myDeletedZones':
-                 return pagingService.getPanelTitle(myDeleteZonesPaging);
+                 return pagingService.getPanelTitle(myDeletedZonesPaging);
              case 'allDeletedZones':
-                 return pagingService.getPanelTitle(allDeleteZonesPaging);
+                 return pagingService.getPanelTitle(allDeletedZonesPaging);
          }
      };
 
@@ -346,9 +359,9 @@ angular.module('controller.zones', [])
             case 'allZones':
                 return pagingService.prevPageEnabled(allZonesPaging);
             case 'myDeletedZones':
-                return pagingService.prevPageEnabled(myDeleteZonesPaging);
+                return pagingService.prevPageEnabled(myDeletedZonesPaging);
             case 'allDeletedZones':
-                return pagingService.prevPageEnabled(allDeleteZonesPaging);
+                return pagingService.prevPageEnabled(allDeletedZonesPaging);
         }
     };
 
@@ -359,9 +372,9 @@ angular.module('controller.zones', [])
             case 'allZones':
                 return pagingService.nextPageEnabled(allZonesPaging);
             case 'myDeletedZones':
-                return pagingService.nextPageEnabled(myDeleteZonesPaging);
+                return pagingService.nextPageEnabled(myDeletedZonesPaging);
             case 'allDeletedZones':
-                return pagingService.nextPageEnabled(allDeleteZonesPaging);
+                return pagingService.nextPageEnabled(allDeletedZonesPaging);
         }
     };
 
@@ -392,11 +405,11 @@ angular.module('controller.zones', [])
     }
 
     $scope.prevPageMyDeletedZones = function() {
-        var startFrom = pagingService.getPrevStartFrom(myDeleteZonesPaging);
+        var startFrom = pagingService.getPrevStartFrom(myDeletedZonesPaging);
         return zonesService
-            .getDeletedZones(myDeleteZonesPaging.maxItems, startFrom, $scope.query, false)
+            .getDeletedZones(myDeletedZonesPaging.maxItems, startFrom, $scope.query, false)
             .then(function(response) {
-                myDeleteZonesPaging = pagingService.prevPageUpdate(response.data.nextId, myDeleteZonesPaging);
+                myDeletedZonesPaging = pagingService.prevPageUpdate(response.data.nextId, myDeletedZonesPaging);
                 updateMyDeletedZoneDisplay(response.data.zonesDeletedInfo);
             })
             .catch(function (error) {
@@ -405,17 +418,17 @@ angular.module('controller.zones', [])
     }
 
     $scope.prevPageAllDeletedZones = function() {
-            var startFrom = pagingService.getPrevStartFrom(allDeleteZonesPaging);
-            return zonesService
-                .getDeletedZones(allDeleteZonesPaging.maxItems, startFrom, $scope.query, true)
-                .then(function(response) {
-                    allDeleteZonesPaging = pagingService.prevPageUpdate(response.data.nextId, allDeleteZonesPaging);
-                    updateAllDeletedZoneDisplay(response.data.zonesDeletedInfo);
-                })
-                .catch(function (error) {
-                    handleError(error,'zonesService::prevPage-failure');
-                });
-        }
+        var startFrom = pagingService.getPrevStartFrom(allDeletedZonesPaging);
+        return zonesService
+            .getDeletedZones(allDeletedZonesPaging.maxItems, startFrom, $scope.query, true)
+            .then(function(response) {
+                allDeletedZonesPaging = pagingService.prevPageUpdate(response.data.nextId, allDeletedZonesPaging);
+                updateAllDeletedZoneDisplay(response.data.zonesDeletedInfo);
+        })
+        .catch(function (error) {
+            handleError(error,'zonesService::prevPage-failure');
+        });
+    }
 
     $scope.nextPageMyZones = function () {
         return zonesService
@@ -451,10 +464,10 @@ angular.module('controller.zones', [])
 
     $scope.nextPageMyDeletedZones = function () {
         return zonesService
-            .getDeletedZones(myDeleteZonesPaging.maxItems, myDeleteZonesPaging.next, $scope.query, false)
+            .getDeletedZones(myDeletedZonesPaging.maxItems, myDeletedZonesPaging.next, $scope.query, false)
             .then(function(response) {
                 var myDeletedZoneSets = response.data.zonesDeletedInfo;
-                myDeleteZonesPaging = pagingService.nextPageUpdate(myDeletedZoneSets, response.data.nextId, myDeleteZonesPaging);
+                myDeletedZonesPaging = pagingService.nextPageUpdate(myDeletedZoneSets, response.data.nextId, myDeletedZonesPaging);
 
                 if (myDeletedZoneSets.length > 0) {
                     updateMyDeletedZoneDisplay(response.data.zonesDeletedInfo);
@@ -467,10 +480,10 @@ angular.module('controller.zones', [])
 
     $scope.nextPageAllDeletedZones = function () {
         return zonesService
-            .getDeletedZones(allDeleteZonesPaging.maxItems, allDeleteZonesPaging.next, $scope.query, false)
+            .getDeletedZones(allDeletedZonesPaging.maxItems, allDeletedZonesPaging.next, $scope.query, true)
             .then(function(response) {
                 var allDeletedZoneSets = response.data.zonesDeletedInfo;
-                allDeleteZonesPaging = pagingService.nextPageUpdate(allDeletedZoneSets, response.data.nextId, allDeleteZonesPaging);
+                allDeletedZonesPaging = pagingService.nextPageUpdate(allDeletedZoneSets, response.data.nextId, allDeletedZonesPaging);
 
                 if (allDeletedZoneSets.length > 0) {
                     updateAllDeletedZoneDisplay(response.data.zonesDeletedInfo);

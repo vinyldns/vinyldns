@@ -6,11 +6,17 @@ section: "api"
 
 # List Group Admins
 
-Retrieves a group's admins
+Retrieves a group's admins.
 
 #### HTTP REQUEST
 
 > GET /groups/{groupId}/admins
+
+#### EXAMPLE HTTP REQUEST
+
+```http
+GET /groups/6f8afcda-7529-4cad-9f2d-76903f4b1aca/admins
+```
 
 #### HTTP RESPONSE TYPES
 
@@ -24,7 +30,7 @@ Code          | description |
 
 name          | type          | description |
  ------------ | ------------- | :---------- |
-admins        | Array of Users | refer to [membership model](membership-model.html) |
+admins        | Array of Users | Refer to [membership model](membership-model.html) |
 
 #### EXAMPLE RESPONSE
 

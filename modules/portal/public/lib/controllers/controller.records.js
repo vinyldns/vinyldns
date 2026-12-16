@@ -31,6 +31,7 @@ angular.module('controller.records', [])
     $scope.alerts = [];
 
     $scope.recordTypes = ['A', 'AAAA', 'CNAME', 'DS', 'MX', 'NS', 'PTR', 'SRV', 'NAPTR', 'SSHFP', 'TXT'];
+    $scope.ownershipTransferStatus = ['AutoApproved', 'Cancelled', 'ManuallyApproved', 'ManuallyRejected', 'Requested', 'PendingReview'];
     $scope.readRecordTypes = ['A', 'AAAA', 'CNAME', 'DS', 'MX', 'NS', 'PTR', "SOA", 'SRV', 'NAPTR', 'SSHFP', 'TXT'];
     $scope.selectedRecordTypes = [];
     $scope.naptrFlags = ["U", "S", "A", "P"];
@@ -46,15 +47,27 @@ angular.module('controller.records', [])
         {name: '(254) PRIVATEOID', number: 254}]
     $scope.dsDigestTypes = [{name: '(1) SHA1', number: 1}, {name: '(2) SHA256', number: 2}, {name: '(3) GOSTR341194', number: 3}, {name: '(4) SHA384', number: 4}]
     $scope.records = {};
+    $scope.isOwnershipRequest = true;
     $scope.recordsetChangesPreview = {};
     $scope.recordsetChanges = {};
     $scope.currentRecord = {};
     $scope.zoneInfo = {};
     $scope.profile = {};
     $scope.recordSetCount = 0;
-
+    $scope.canViewZone = false;
     var loadZonesPromise;
     var loadRecordsPromise;
+    $scope.isNotRequestedGroupMember = false;
+
+	$scope.ownershipTransferApproverStatus = [{value: 'ManuallyApproved' , label: 'Approve'},
+                                            {value: 'ManuallyRejected',  label: 'Reject'}];
+
+	$scope.adminOwnershipTransferApproverStatus = [{value: 'ManuallyApproved' , label: 'Approve'},
+                                                 {value: 'ManuallyRejected',  label: 'Reject'},
+                                                 {value: 'Cancelled',  label: 'Cancel'}];
+
+	$scope.ownershipTransferRequestorStatus = [{value: 'Requested',  label: 'Request'},
+	                                        {value: 'Cancelled',  label: 'Cancel'}];
 
     $scope.recordModalState = {
         CREATE: 0,
@@ -82,6 +95,7 @@ angular.module('controller.records', [])
     $scope.isZoneAdmin = false;
     $scope.canReadZone = false;
     $scope.canCreateRecords = false;
+    $scope.isCurrentRecordSetOwner = false;
 
     // paging status for recordsets
     var recordsPaging = pagingService.getNewPagingParams(100);
@@ -89,9 +103,107 @@ angular.module('controller.records', [])
     // paging status for record changes
     var changePaging = pagingService.getNewPagingParams(100);
 
+    // Initialize Bootstrap tooltips
+    $(document).ready(function() {
+        $('[data-toggle="tooltip"]').tooltip();
+    });
+
+    // Function to copy the ID to clipboard
+    $scope.copyToClipboard = function() {
+        utilityService.copyToClipboard($scope.zoneInfo.id);
+        // Trigger success alert using utilityService
+        var alert = utilityService.success('Successfully copied Zone ID to clipboard');
+        $scope.alerts.push(alert);
+    };
+
     /**
       * Modal control functions
       */
+
+    function isNotRequestedGroupMemberResponse(record, profileId) {
+        if (record.recordSetGroupChange && isValidGroupId(record.recordSetGroupChange.requestedOwnerGroupId)) {
+            return groupsService
+                .getGroupMemberList(record.recordSetGroupChange.requestedOwnerGroupId)
+                .then(response => {
+                    if (response && response.data && Array.isArray(response.data.members)) {
+                        $scope.isNotRequestedGroupMember = response.data.members.some(x => x.id !== profileId);
+                    } else {
+                        $log.debug("Group data or members list is missing:", response);
+                    }
+                    return $scope.isNotRequestedGroupMember;
+                })
+                .catch(error => {
+                    handleError(error, 'groupsService::getIsNotRequestedGroupMember-failure');
+                    return false;
+                });
+        } else {
+            return Promise.resolve(false);
+        }
+    }
+
+    $scope.recordSetGroupOwnershipStatus = function recordSetGroupOwnershipStatus(groupId, profileId, record) {
+        if (!isValidGroupId(groupId)) {
+            return Promise.resolve();
+        }
+        function success(response) {
+           var ownershipTransferStatus;
+           const status = record.recordSetGroupChange && record.recordSetGroupChange.ownershipTransferStatus
+                          ? record.recordSetGroupChange.ownershipTransferStatus : "None";
+           isNotRequestedGroupMemberResponse(record, profileId).then(result => {
+            if($scope.profile.isSuper || $scope.profile.isSupport || $scope.profile.isZoneAdmin){
+                if (status === "AutoApproved" ||
+                     status === "ManuallyRejected" ||
+                     status === "ManuallyApproved" ||
+                     status === "None" ||
+                     status === "Cancelled") {
+                    record.isCurrentRecordSetOwner = false;
+                    $scope.currentOwnershipTransferApprover = false;
+                    ownershipTransferStatus = $scope.ownershipTransferRequestorStatus;
+                 }else if (status === "PendingReview") {
+                    record.isCurrentRecordSetOwner = true;
+                    $scope.currentOwnershipTransferApprover = true;
+                    ownershipTransferStatus = $scope.adminOwnershipTransferApproverStatus;
+                 }
+               }else if(response.data.members.some(x => x.id === profileId)){
+                   ownershipTransferStatus = $scope.ownershipTransferApproverStatus;
+                   $scope.currentOwnershipTransferApprover= true;
+                   record.isCurrentRecordSetOwner = true;
+               }else if ($scope.isNotRequestedGroupMember && status === "PendingReview"){return;}
+               else{
+                   ownershipTransferStatus = $scope.ownershipTransferRequestorStatus;
+                   $scope.currentOwnershipTransferApprover= false;
+                   record.isCurrentRecordSetOwner= false;
+               }
+               $scope.ownershipTransferStatus = ownershipTransferStatus
+           })
+        };
+        return groupsService
+            .getGroupMemberList(groupId)
+            .then(success)
+            .catch(function (error) {
+                handleError(error, 'groupsService::getGroupMemberList-failure');
+            });
+    };
+
+    function isValidGroupId(groupId) {
+        return groupId != undefined && groupId != null && groupId != "null";
+    }
+
+    function getGroup(groupId) {
+        if (isValidGroupId(groupId)){
+            $log.debug('groupsService::getGroup-success');
+            function success(response) {
+                 $scope.recordSetRequestedOwnershipName = response.data.name;
+            }
+            return groupsService
+                .getGroup(groupId)
+                .then(success)
+                .catch(function (error) {
+                    handleError(error, 'groupsService::getGroup-failure');
+                });
+         }
+        else {$scope.recordSetRequestedOwnershipName = "None";}
+    };
 
     $scope.deleteRecord = function(record) {
         $scope.currentRecord = angular.copy(record);
@@ -131,6 +243,12 @@ angular.module('controller.records', [])
 
     $scope.editRecord = function(record) {
         $scope.currentRecord = angular.copy(record);
+        if ($scope.currentRecord.recordSetGroupChange == undefined){
+            $scope.currentRecord.recordSetGroupChange = {}
+            $scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId = angular.copy(record.ownerGroupId);
+            $scope.currentRecord.recordSetGroupChange.ownershipTransferStatus = angular.copy("AutoApproved");
+        }
+        getGroup($scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId);
         $scope.recordModal = {
             previous: angular.copy(record),
             action: $scope.recordModalState.UPDATE,
@@ -142,6 +260,89 @@ angular.module('controller.records', [])
         };
         $scope.addRecordForm.$setPristine();
         $("#record_modal").modal("show");
+    };
+
+    $scope.requestOwnership = function(record) {
+            $scope.currentRecord = angular.copy(record);
+            if ($scope.currentRecord.recordSetGroupChange == undefined){
+                $scope.currentRecord.recordSetGroupChange = {}
+                $scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId = angular.copy(record.ownerGroupId);
+                $scope.currentRecord.recordSetGroupChange.ownershipTransferStatus = angular.copy("Requested");
+            }
+            $scope.currentRecord.recordSetGroupChange.ownershipTransferStatus = angular.copy("Requested");
+            $scope.recordModal = {
+                action: $scope.recordModalState.UPDATE,
+                title: "Request Ownership transfer",
+                basics: $scope.recordModalParams.readOnly,
+                details: $scope.recordModalParams.editable,
+                sharedZone: $scope.zoneInfo.shared,
+                sharedDisplayEnabled: $scope.sharedDisplayEnabled,
+                isCurrentRecordOwnerGroup : false
+            };
+        $scope.recordOwnershipForm.$setPristine();
+            $("#record_modal_ownership").modal("show");
+        };
+
+    $scope.requestOwnershipTransfer = function(record, isOwnershipRequest) {
+            $scope.currentRecord = angular.copy(record);
+            if (record.recordSetGroupChange == undefined){
+                record.recordSetGroupChange = {}
+            }
+            $scope.currentRecord.recordSetGroupChange = angular.copy(record.recordSetGroupChange);
+            $scope.recordModal = {
+                previous: angular.copy(record),
+                action: $scope.recordModalState.UPDATE,
+                title: "Request Ownership transfer",
+                basics: $scope.recordModalParams.readOnly,
+                details: $scope.recordModalParams.editable,
+                sharedZone: $scope.zoneInfo.shared,
+                sharedDisplayEnabled: $scope.sharedDisplayEnabled,
+                isCurrentRecordOwnerGroup : false
+            };
+
+        var currentRecordOwnerGroupId = $scope.currentRecord.ownerGroupId;
+        if (isOwnershipRequest && $scope.currentRecord.recordSetGroupChange.ownershipTransferStatus != "PendingReview") {
+        $scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId = angular.copy(null);
+        $scope.currentRecord.recordSetGroupChange.ownershipTransferStatus = angular.copy(null);
+        }else ($scope.currentRecord.recordSetGroupChange.ownershipTransferStatus = angular.copy(null))
+        getGroup($scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId);
+        $scope.ownershipTransferApprover = false;
+        $scope.ownershipTransferRequestor = false;
+
+        if (currentRecordOwnerGroupId != undefined){$scope.recordModal.isCurrentRecordOwnerGroup = true
+        }else{ $scope.recordModal.isCurrentRecordOwnerGroup = false }
+
+        if ($scope.zoneInfo.shared == true && $scope.recordModal.isCurrentRecordOwnerGroup){
+            $scope.recordSetGroupOwnershipStatus(currentRecordOwnerGroupId, $scope.profile.id, record);
+            $scope.ownershipTransferApproverStatus.forEach(function(ownershipTransferApproverStatus, index) {
+                if (ownershipTransferApproverStatus.value.indexOf($scope.currentRecord.recordSetGroupChange.ownershipTransferStatus) > -1)
+                    {$scope.ownershipTransferApprover = true}else{$scope.ownershipTransferRequestor = true}})
+        }
+        $scope.recordOwnershipForm.$setPristine();
+            $("#record_modal_ownership_transfer").modal("show");
+        };
+
+    $scope.requestedOwnership = function() {
+
+        var record = angular.copy($scope.currentRecord);
+        record['onlyFour'] = true;
+        if ($scope.recordOwnershipForm.$valid) {
+            updateRecordSet(record);
+            $scope.recordOwnershipForm.$setPristine();
+            $("#record_modal_ownership").modal('hide');
+        }
+    };
+
+    $scope.submitRequestedOwnershipTransfer = function () {
+        var record = angular.copy($scope.currentRecord);
+        record['onlyFour'] = true;
+        var invalidRecordOwnershipForm = $scope.recordOwnershipForm.ownerGroupStatus.$viewValue != null &&
+                                         $scope.recordOwnershipForm.ownerGroupStatus.$viewValue
+        if ($scope.recordOwnershipForm.$valid && invalidRecordOwnershipForm) {
+            updateRecordSet(record);
+            $scope.recordOwnershipForm.$setPristine();
+            $("#record_modal_ownership_transfer").modal('hide');
+        }
     };
 
     $scope.confirmUpdate = function() {
@@ -163,6 +364,8 @@ angular.module('controller.records', [])
             sharedZone: $scope.zoneInfo.shared,
             sharedDisplayEnabled: $scope.sharedDisplayEnabled
         };
+        getGroup($scope.currentRecord.recordSetGroupChange.requestedOwnerGroupId)
+        $log.debug('RecordsController::viewRecordInfo', record);
         $("#record_modal").modal("show");
     };
 
@@ -178,6 +381,13 @@ angular.module('controller.records', [])
     $scope.submitCreateRecord = function() {
         var record = angular.copy($scope.currentRecord);
         record['onlyFour'] = true;
+        if (!record.recordSetGroupChange) {
+            record.recordSetGroupChange = {
+                ownershipTransferStatus: "AutoApproved"
+        };
+        } else {
+            record.recordSetGroupChange = angular.copy(record.recordSetGroupChange);
+        }
 
         if ($scope.addRecordForm.$valid) {
             createRecordSet(record);
@@ -190,10 +400,8 @@ angular.module('controller.records', [])
     $scope.submitUpdateRecord = function () {
         var record = angular.copy($scope.currentRecord);
         record['onlyFour'] = true;
-
         if ($scope.addRecordForm.$valid) {
             updateRecordSet(record);
-
             $scope.addRecordForm.$setPristine();
             $("#record_modal").modal('hide');
         }
@@ -375,6 +583,7 @@ angular.module('controller.records', [])
     function determineAdmin(){
         $scope.isZoneAdmin = $scope.profile.isSuper || isInAdminGroup();
         $scope.canReadZone = canReadZone();
+        $scope.canViewZone = $scope.canReadZone || $scope.isZoneAdmin || $scope.zoneInfo.shared;
         $scope.canCreateRecords = $scope.zoneInfo.accessLevel == 'Delete' || canCreateRecordsViaAcl() || $scope.zoneInfo.shared;
 
         function canCreateRecordsViaAcl() {
@@ -487,12 +696,103 @@ angular.module('controller.records', [])
             });
     };
 
+    function appendRecordsToCSV(csvRows, records) {
+        records.forEach(function(recordset) {
+            (recordset.records || []).forEach(function(record) {
+                const recordData = Object.entries(record).map(function(entry) { return entry[0] + "=" + entry[1]; }).join("; ");
+                const row = [
+                    recordset.id,
+                    recordset.fqdn || recordset.name,
+                    recordset.type,
+                    recordset.ttl,
+                    '"' + recordData.replace(/"/g, '""') + '"'
+                ];
+                csvRows.push(row.join(","));
+            });
+        });
+    }
+
+    // Page through the zone, converting each page to CSV rows as it arrives so we
+    // never hold the full recordset list and the assembled CSV in memory at once.
+    function fetchAllRecordsAsCSV(filters) {
+        const header = ["recordset_id", "fqdn", "record_type", "ttl", "record_data"];
+        const csvRows = [header.join(",")];
+        let nextId = undefined;
+        function fetchPage() {
+            return recordsService
+                .listRecordSetsByZone($scope.zoneId, recordsPaging.maxItems, nextId, filters.query, filters.recordTypes, filters.nameSort, filters.recordTypeSort, false)
+                .then(function(response) {
+                    $log.info('recordsService::listRecordSetsByZone-success ('+ response.data.recordSets.length +' records)');
+                    appendRecordsToCSV(csvRows, response.data.recordSets);
+                    nextId = response.data.nextId;
+                    if (nextId) {
+                        return fetchPage();
+                    } else {
+                        return csvRows.join("\n");
+                    }
+                });
+        }
+
+        return fetchPage();
+    }
+
+    function sanitizeForFilename(value) {
+        return String(value || "").replace(/\.+$/, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+    }
+
+    function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+    // <zone>_recordsets[_<types>][_<name filter>]_<YYYY-MM-DD_HH-mm-ss>.csv
+    function buildExportFilename(filters) {
+        const now = new Date();
+        const timestamp = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + '_' +
+            pad2(now.getHours()) + '-' + pad2(now.getMinutes()) + '-' + pad2(now.getSeconds());
+        const parts = [sanitizeForFilename($scope.zoneInfo.name) || 'zone', 'recordsets'];
+        if (filters.recordTypes) { parts.push(sanitizeForFilename(filters.recordTypes.replace(/,/g, '-'))); }
+        if (filters.query) { parts.push(sanitizeForFilename(filters.query)); }
+        parts.push(timestamp);
+        return parts.filter(Boolean).join('_') + '.csv';
+    }
+
+    $scope.exportRecordsAsCSV = function() {
+        if ($scope.exportingCSV) { return; }
+        $scope.exportingCSV = true;
+        // Snapshot filters so changing them mid-export doesn't mix results
+        const filters = {
+            query: $scope.query || null,
+            recordTypes: ($scope.selectedRecordTypes || []).toString() || null,
+            nameSort: $scope.nameSort,
+            recordTypeSort: $scope.recordTypeSort
+        };
+        fetchAllRecordsAsCSV(filters).then(function(csvData) {
+            const blob = new Blob([csvData], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const downloadLink = document.createElement('a');
+            downloadLink.href = url;
+            downloadLink.download = buildExportFilename(filters);
+            document.body.appendChild(downloadLink);
+            downloadLink.click();
+            document.body.removeChild(downloadLink);
+            setTimeout(function() { window.URL.revokeObjectURL(url); }, 0);
+            $log.info('CSV file generated and download triggered');
+        }).catch(function(error) {
+            handleError(error, 'exportRecordsAsCSV-failure');
+        }).finally(function() {
+            $scope.exportingCSV = false;
+        });
+    };
+
     function updateRecordDisplay(records) {
         $q.all([loadZonesPromise, loadRecordsPromise])
             .then(function(){
                 var newRecords = [];
                 angular.forEach(records, function(record) {
                     newRecords.push(recordsService.toDisplayRecord(record, $scope.zoneInfo.name));
+                });
+                angular.forEach(newRecords, function(record) {
+                    if(isValidGroupId(record.ownerGroupId)) {
+                        $scope.recordSetGroupOwnershipStatus(record.ownerGroupId, $scope.profile.id, record);
+                    }else {record.isCurrentRecordSetOwner= null;}
                 });
                 $scope.records = newRecords;
                 $scope.getRecordSetCount();

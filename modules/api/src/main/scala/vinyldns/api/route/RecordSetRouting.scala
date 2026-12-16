@@ -27,8 +27,14 @@ import vinyldns.api.domain.zone._
 import vinyldns.core.domain.record.NameSort.NameSort
 import vinyldns.core.domain.record.RecordType.RecordType
 import vinyldns.core.domain.record.RecordTypeSort.RecordTypeSort
-import vinyldns.core.domain.record.{NameSort, RecordSet, RecordType, RecordTypeSort}
+import vinyldns.core.domain.record.RecordSetStatus.RecordSetStatus
+import vinyldns.core.domain.record.{NameSort, OwnershipTransferStatus, RecordSet, RecordType, RecordTypeSort, RecordData, RecordSetStatus, OwnershipTransfer}
 import vinyldns.core.domain.zone.ZoneCommandResult
+import akka.http.scaladsl.model.HttpEntity
+import spray.json._
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
 
 import scala.concurrent.duration._
 
@@ -42,7 +48,8 @@ case class ListGlobalRecordSetsResponse(
                                          recordNameFilter: String,
                                          recordTypeFilter: Option[Set[RecordType]] = None,
                                          recordOwnerGroupFilter: Option[String] = None,
-                                         nameSort: NameSort
+                                         nameSort: NameSort,
+                                         totalCount: Option[Int] = None
                                        )
 
 case class ListRecordSetsByZoneResponse(
@@ -56,6 +63,22 @@ case class ListRecordSetsByZoneResponse(
                                          nameSort: NameSort,
                                          recordTypeSort: RecordTypeSort
                                        )
+
+case class CreateRecordSetInput(
+                                 zoneId: Option[String] = None,
+                                 name: String,
+                                 typ: RecordType,
+                                 ttl: Long,
+                                 status: RecordSetStatus = RecordSetStatus.Pending,
+                                 created: Instant = Instant.now.truncatedTo(ChronoUnit.MILLIS),
+                                 updated: Option[Instant] = None,
+                                 records: List[RecordData] = List.empty,
+                                 id: String,
+                                 account: String = "system",
+                                 ownerGroupId: Option[String] = None,
+                                 recordSetGroupChange: Option[OwnershipTransfer] = None,
+                                 fqdn: Option[String] = None
+                               )
 
 class RecordSetRoute(
                       recordSetService: RecordSetServiceAlgebra,
@@ -89,8 +112,29 @@ class RecordSetRoute(
 
   val recordSetRoute: Route = path("zones" / Segment / "recordsets") { zoneId =>
     (post & monitor("Endpoint.addRecordSet")) {
-      authenticateAndExecuteWithEntity[ZoneCommandResult, RecordSet](
-        (authPrincipal, recordSet) => recordSetService.addRecordSet(recordSet, authPrincipal)
+      authenticateAndExecuteWithEntity[ZoneCommandResult, CreateRecordSetInput](
+        (authPrincipal, createInput) =>
+          createInput.zoneId match {
+            case Some(bodyZoneId) if bodyZoneId != zoneId =>
+              Left(RecordSetValidation("zoneId in URI and body must match")).toResult
+            case _ =>
+              val recordSet = RecordSet(
+                zoneId = zoneId,
+                name = createInput.name,
+                typ = createInput.typ,
+                ttl = createInput.ttl,
+                status = createInput.status,
+                created = createInput.created,
+                updated = createInput.updated,
+                records = createInput.records,
+                id = createInput.id,
+                account = createInput.account,
+                ownerGroupId = createInput.ownerGroupId,
+                recordSetGroupChange = createInput.recordSetGroupChange,
+                fqdn = createInput.fqdn
+              )
+              recordSetService.addRecordSet(recordSet, authPrincipal)
+          }
       ) { rc =>
         complete(StatusCodes.Accepted, rc)
       }
@@ -205,24 +249,46 @@ class RecordSetRoute(
             complete(StatusCodes.Accepted, rc)
           }
         } ~
-        (put & monitor("Endpoint.updateRecordSet")) {
-          authenticateAndExecuteWithEntity[ZoneCommandResult, RecordSet] {
-            (authPrincipal, recordSet) =>
-              recordSet match {
-                case badRs if badRs.zoneId != zoneId =>
-                  Left(InvalidRequest("Cannot update RecordSet's zoneId attribute")).toResult
-                case goodRs =>
-                  recordSetService.updateRecordSet(goodRs, authPrincipal)
+        (put & monitor("Endpoint.updateRecordSet") & extractRequest) { request =>
+          def executeUpdate = {
+            authenticateAndExecuteWithEntity[ZoneCommandResult, RecordSet] {
+              (authPrincipal, recordSet) =>
+                recordSet match {
+                  case badRs if badRs.zoneId != zoneId =>
+                    Left(InvalidRequest("Cannot update RecordSet's zoneId attribute")).toResult
+                  case goodRs =>
+                    recordSetService.updateRecordSet(goodRs, authPrincipal)
+                }
+            } { rc => complete(StatusCodes.Accepted, rc) }
+          }
+          request.entity match {
+            case HttpEntity.Strict(_, data) =>
+              val jsonString = data.utf8String
+              val json = jsonString.parseJson.asJsObject
+              // Check if both fields exist and process accordingly
+              json.fields.get("recordSetGroupChange")
+                .flatMap(groupChange => if (groupChange != JsNull) {
+                  groupChange.asJsObject.fields.get("ownershipTransferStatus")
+                } else None ) match {
+                case Some(status) =>
+                  OwnershipTransferStatus.isStatus(status.toString) match {
+                    case false =>
+                      complete(
+                        StatusCodes.Accepted,
+                        InvalidRequest(s"Invalid Ownership transfer status: ${status}")
+                      )
+                    case true => executeUpdate
+                  }
+                case None => executeUpdate
               }
-          } { rc =>
-            complete(StatusCodes.Accepted, rc)
+            case _ => executeUpdate
           }
         }
     } ~
     path("zones" / Segment / "recordsets" / Segment / "changes" / Segment) {
-      (zoneId, _, changeId) =>
+      (zoneId, rsId, changeId) =>
         (get & monitor("Endpoint.getRecordSetChange")) {
-          authenticateAndExecute(recordSetService.getRecordSetChange(zoneId, changeId, _)) {
+          authenticateAndExecute(recordSetService.getRecordSetChange(zoneId, rsId, changeId, _)) {
             change =>
               complete(StatusCodes.OK, change)
           }
@@ -230,8 +296,8 @@ class RecordSetRoute(
     } ~
     path("zones" / Segment / "recordsetchanges") { zoneId =>
       (get & monitor("Endpoint.listRecordSetChanges")) {
-        parameters("startFrom".as[Int].?, "maxItems".as[Int].?(DEFAULT_MAX_ITEMS), "fqdn".as[String].?, "recordType".as[String].?) {
-          (startFrom: Option[Int], maxItems: Int, fqdn: Option[String], _: Option[String]) =>
+        parameters("startFrom".as[Int].?, "maxItems".as[Int].?(DEFAULT_MAX_ITEMS)) {
+          (startFrom: Option[Int], maxItems: Int) =>
             handleRejections(invalidQueryHandler) {
               validate(
                 check = 0 < maxItems && maxItems <= DEFAULT_MAX_ITEMS,
@@ -240,7 +306,34 @@ class RecordSetRoute(
               ) {
                 authenticateAndExecute(
                   recordSetService
-                    .listRecordSetChanges(Some(zoneId), startFrom, maxItems, fqdn, None, _)
+                    .listRecordSetChanges(zoneId, startFrom, maxItems, _)
+                ) { changes =>
+                  complete(StatusCodes.OK, changes)
+                }
+              }
+            }
+        }
+      }
+    } ~
+    path("recordsetchange" / "history") {
+      (get & monitor("Endpoint.listRecordSetChangeHistory")) {
+        parameters("zoneId".as[String].?, "startFrom".as[Int].?, "maxItems".as[Int].?(DEFAULT_MAX_ITEMS), "fqdn".as[String].?, "recordType".as[String].?) {
+          (zoneId: Option[String], startFrom: Option[Int], maxItems: Int, fqdn: Option[String], recordType: Option[String]) =>
+            handleRejections(invalidQueryHandler) {
+              val errorMessage = if(fqdn.isEmpty || recordType.isEmpty || zoneId.isEmpty) {
+                "recordType, fqdn and zoneId cannot be empty"
+              } else {
+                s"maxItems was $maxItems, maxItems must be between 0 exclusive " +
+                  s"and $DEFAULT_MAX_ITEMS inclusive"
+              }
+              val isValid = (0 < maxItems && maxItems <= DEFAULT_MAX_ITEMS) && (fqdn.nonEmpty && recordType.nonEmpty && zoneId.nonEmpty)
+              validate(
+                check = isValid,
+                errorMsg = errorMessage
+              ){
+                authenticateAndExecute(
+                  recordSetService
+                    .listRecordSetChangeHistory(zoneId, startFrom, maxItems, fqdn, RecordType.find(recordType.get), _)
                 ) { changes =>
                   complete(StatusCodes.OK, changes)
                 }

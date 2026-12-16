@@ -6,11 +6,19 @@ section: "api"
 
 # Get User
 
-Gets a user corresponding to the given identifier (user ID or username)
+Gets a user corresponding to the given identifier (user ID or username).
+
+To search for a user by a partial or wildcarded username instead, see [Search User](search-user.html).
 
 #### HTTP REQUEST
 
 > GET /users/{userIdentifier}
+
+#### EXAMPLE HTTP REQUEST
+
+```http
+GET /users/ok
+```
 
 #### HTTP RESPONSE TYPES
 
@@ -26,12 +34,26 @@ Gets a user corresponding to the given identifier (user ID or username)
 |----------|--------|:-------------------------|
 | id       | string | Unique UUID of the user  |
 | userName | string | The username of the user |
+| groupId  | Array of groupId's | The Group ID's of the user |
+| groupMap | Object mapping groupId to group name | The Group ID's of the user mapped to their group names |
+
 
 #### EXAMPLE RESPONSE
 
 ```json
 {
   "id": "ok",
-  "userName": "ok"
+  "userName": "ok",
+  "groupId" : [
+    "ok-group"
+  ],
+  "groupMap": {
+    "ok-group": "ok-group-name"
+  }
 }
+```
+
+#### EXAMPLE ERROR RESPONSE
+```text
+User new-ok was not found
 ```

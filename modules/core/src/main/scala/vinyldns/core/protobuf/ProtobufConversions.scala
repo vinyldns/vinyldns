@@ -26,11 +26,15 @@ import vinyldns.core.domain.membership.{LockStatus, User, UserChange, UserChange
 import vinyldns.core.domain.record.RecordType.RecordType
 import vinyldns.core.domain.record._
 import vinyldns.core.domain.zone._
+import vinyldns.core.domain.zone.generate._
 import vinyldns.core.domain.{Encrypted, Fqdn, record, zone}
 import vinyldns.proto.VinylDNSProto
 
 import scala.collection.JavaConverters._
 import scala.util.Try
+import org.json4s.jackson.JsonMethods._
+import org.json4s.{JValue, JString}
+import org.json4s.JsonAST._
 
 trait ProtobufConversions {
 
@@ -100,8 +104,22 @@ trait ProtobufConversions {
       records =
         rs.getRecordList.asScala.map(rd => fromPB(rd, RecordType.withName(rs.getTyp))).toList,
       account = rs.getAccount,
-      ownerGroupId = if (rs.hasOwnerGroupId) Some(rs.getOwnerGroupId) else None
+      ownerGroupId = if (rs.hasOwnerGroupId) Some(rs.getOwnerGroupId) else None ,
+      recordSetGroupChange = if (rs.hasRecordSetGroupChange) Some(fromPB(rs.getRecordSetGroupChange)) else None,
     )
+
+  def fromPB(rsa: VinylDNSProto.ownershipTransfer): OwnershipTransfer =
+    record.OwnershipTransfer(
+      ownershipTransferStatus = OwnershipTransferStatus.withName(rsa.getOwnershipTransferStatus),
+      requestedOwnerGroupId = if (rsa.hasRequestedOwnerGroupId) Some(rsa.getRequestedOwnerGroupId) else None)
+
+  def toPB(rsa: OwnershipTransfer): VinylDNSProto.ownershipTransfer = {
+    val builder = VinylDNSProto.ownershipTransfer
+      .newBuilder()
+      .setOwnershipTransferStatus(rsa.ownershipTransferStatus.toString)
+    rsa.requestedOwnerGroupId.foreach(id => builder.setRequestedOwnerGroupId(id))
+    builder.build()
+  }
 
   def fromPB(zn: VinylDNSProto.Zone): Zone = {
     val pbStatus = zn.getStatus
@@ -168,6 +186,50 @@ trait ProtobufConversions {
 
     builder.build()
   }
+
+  def fromPB(zn: VinylDNSProto.GenerateZone): GenerateZone = {
+    // status conversion, is this necessary?
+    val pbStatus = zn.getStatus
+    val status =
+      if (pbStatus.startsWith("Pending")) ZoneStatus.Active
+      else ZoneStatus.withName(pbStatus)
+
+    // convert the providerParams map from protobuf Map[String, String] to scala Map[String, JValue]
+    val providerParams: Map[String, JValue] = zn.getProviderParamsMap.asScala
+      .map { case (k, v) => k -> parseParamValue(v) } // convert the JSON string into a json4s JValue
+      .toMap
+
+    zone.generate.GenerateZone(
+      groupId = zn.getGroupId,
+      email = zn.getEmail,
+      provider = zn.getProvider,
+      zoneName = zn.getZoneName,
+      status = status,
+      providerParams = providerParams,
+      id = zn.getId,
+      response = if (zn.hasResponse) Some(fromPB(zn.getResponse)) else None,
+      created = Instant.ofEpochMilli(zn.getCreated),
+      updated = if (zn.hasUpdated) Some(Instant.ofEpochMilli(zn.getUpdated)) else None
+    )
+  }
+
+  private def parseParamValue(value: String): JValue =
+    try {
+      parse(value) // Try parsing as JSON
+    } catch {
+      case _: Exception => JString(value) // Fallback to string
+    }
+
+  def fromPB(zgr: VinylDNSProto.ZoneGenerationResponse): ZoneGenerationResponse =
+    ZoneGenerationResponse(
+      if (zgr.hasResponseCode) Some(zgr.getResponseCode.toInt) else None,
+      if (zgr.hasStatus) Some(zgr.getStatus) else None,
+      if (Option(zgr.getMessage).exists(_.trim.nonEmpty)) {
+        try Some(parse(zgr.getMessage))
+        catch {case _: Throwable => Some(JString(zgr.getMessage))}
+      } else None,
+      GenerateZoneChangeType.withName(zgr.getChangeType)
+    )
 
   def fromPB(rd: VinylDNSProto.RecordData, rt: RecordType): RecordData =
     rt match {
@@ -377,6 +439,7 @@ trait ProtobufConversions {
 
     rs.updated.foreach(dt => builder.setUpdated(dt.toEpochMilli))
     rs.ownerGroupId.foreach(id => builder.setOwnerGroupId(id))
+    rs.recordSetGroupChange.foreach(rsg => builder.setRecordSetGroupChange(toPB(rsg)))
 
     // Map the records, first map to bytes, and then map the bytes to a record data instance
     rs.records.map(toRecordData).foreach(rd => builder.addRecord(rd))
@@ -439,6 +502,46 @@ trait ProtobufConversions {
 
     zoneChange.systemMessage.map(builder.setSystemMessage)
 
+    builder.build()
+  }
+
+
+  def toPB(generateZone: GenerateZone): VinylDNSProto.GenerateZone = {
+    val builder = VinylDNSProto.GenerateZone
+      .newBuilder()
+      .setId(generateZone.id)
+      .setGroupId(generateZone.groupId)
+      .setEmail(generateZone.email)
+      .setCreated(generateZone.created.toEpochMilli)
+      .setProvider(generateZone.provider)
+      .setZoneName(generateZone.zoneName)
+      .setStatus(generateZone.status.toString)
+
+    // Handle optional standard fields
+    generateZone.response.foreach(gz => builder.setResponse(toPB(gz)))
+    generateZone.updated.foreach(dt => builder.setUpdated(dt.toEpochMilli))
+
+    // Convert providerParams map to Protobuf map
+    generateZone.providerParams.foreach {
+      case (key, value) =>
+        val strValue = compact(render(value))  // Convert JValue to String
+        builder.putProviderParams(key, strValue)
+    }
+
+    builder.build()
+  }
+
+  def toPB(zgr: ZoneGenerationResponse): VinylDNSProto.ZoneGenerationResponse = {
+    val builder = VinylDNSProto.ZoneGenerationResponse
+      .newBuilder()
+      .setChangeType(zgr.changeType.toString)
+    zgr.responseCode.foreach(rc => builder.setResponseCode(rc.toLong))
+    zgr.status.foreach(st => builder.setStatus(st))
+    zgr.message.foreach {
+      case JNothing =>
+      case JString(str) => builder.setMessage(str)
+      case other => builder.setMessage(compact(render(other)))
+    }
     builder.build()
   }
 

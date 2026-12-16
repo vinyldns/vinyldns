@@ -133,6 +133,22 @@ a.action-link {
     border-bottom-left-radius: 4px;
 }
 
+.btn-right-corner {
+    float: right;
+    margin-left: 10px;
+}
+
+.export-btn {
+    margin-left: 10px;
+    font-size: small;
+    font-weight: normal;
+}
+
+.export-dropdown {
+    position: relative;
+    display: inline-block;
+}
+
 .form-control.zone-edit {
     background: #F9F9F9;
     color:#555;
@@ -283,6 +299,7 @@ body {
 
 .page-title {
     padding: 10px 20px 0;
+    height: 100%;
 }
 
 .page-content-wrap {
@@ -444,6 +461,10 @@ input[type="file"] {
     word-break: break-all;
 }
 
+.preserve-line-breaks {
+    white-space: pre-line;
+}
+
 .no-wrap {
     white-space: nowrap;
     word-break: keep-all;
@@ -460,6 +481,10 @@ input[type="file"] {
 
 .vinyldns_page_number {
     margin-right: 10px;
+}
+
+.vinyldns_paginate_button {
+    margin-right: 8px;
 }
 
 .no-top-margin {
@@ -589,4 +614,94 @@ input[type="file"] {
 
 .flex-1{
     flex: 1;
+}
+
+.filter-margin {
+    margin: 5px;
+}
+
+.dropdown-bottom-margin {
+    margin-bottom: 5px;
+}
+
+.no-margin {
+   margin: 0px;
+}
+
+.dt-filter {
+    width: 400px;
+}
+
+.dt-select-box {
+    z-index: 9999 !important;
+}
+
+.float-right {
+    float: right;
+}
+
+.increase-dropdown-width {
+    width: 100%;
+}
+
+.set-flex {
+    display: flex;
+    flex-direction: column;
+}
+
+.small-copy-button {
+    font-size: 12px;
+    padding: 0;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+}
+
+.small-copy-button i {
+    font-size: 12px;
+}
+
+.small-copy-button:hover {
+    background-color: #f0f0f0;
+    border-radius: 4px;
+}
+
+.dropdown-container {
+    width: 100%;
+}
+
+.dropdown-toggle-btn {
+    text-align: left;
+    padding-right: 30px;
+    white-space: normal;
+    word-wrap: break-word;
+    min-height: 38px;
+    height: auto;
+}
+
+.dropdown-caret {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.dropdown-menu-box {
+    padding: 10px;
+    width: 100%;
+    max-height: 250px;
+    overflow-y: auto;
+}
+
+.dropdown-search-input {
+    margin-bottom: 10px;
+}
+
+.dropdown-label {
+    width: 100%;
+    font-weight: normal;
 }

@@ -44,6 +44,12 @@
             $scope.manualReviewEnabled;
             $scope.naptrFlags = ["U", "S", "A", "P"];
 
+            // Initialize Bootstrap tooltips
+            $(document).ready(function() {
+                $('[data-toggle="tooltip"]').tooltip();
+            });
+
+
             $scope.addSingleChange = function() {
                 $scope.newBatch.changes.push({changeType: "Add", type: "A+PTR"});
                 var changesLength = $scope.newBatch.changes.length;
@@ -70,9 +76,7 @@
             $scope.createBatchChange = function() {
                 //flag to prevent multiple clicks until previous promise has resolved.
                 $scope.processing = true;
-
                 var payload = $scope.newBatch;
-
                 function formatData(payload) {
                     if (!$scope.newBatch.ownerGroupId) {
                          delete payload.ownerGroupId
@@ -97,6 +101,25 @@
                                 payload.changes[i] = newEntry;
                             }
                         }
+                        if(entry.type == 'TXT' && entry.record && entry.record.text){
+                            var splitValues = entry.record.text
+                                .split(/\r?\n/)
+                                .map(function(v) { return v.trim(); })
+                                .filter(function(v) { return v.length > 0; });
+                            if (splitValues.length > 1) {
+                                entry.record.text = splitValues[0];
+                                for (var j = 1; j < splitValues.length; j++) {
+                                    payload.changes.splice(i + j, 0, {
+                                        changeType: entry.changeType,
+                                        type: 'TXT',
+                                        ttl: entry.ttl,
+                                        inputName: entry.inputName,
+                                        record: { text: splitValues[j] }
+                                    });
+                                }
+                                i += (splitValues.length - 1);
+                            }
+                        }
                         if(entry.changeType == 'DeleteRecordSet' && entry.record) {
                             var recordDataEmpty = true;
                             for (var attr in entry.record) {
@@ -110,18 +133,16 @@
                         }
                     }
                 }
-
                 function success(response) {
                     var alert = utilityService.success('Successfully created DNS Change', response, 'createBatchChange: createBatchChange successful');
                     $scope.alerts.push(alert);
                     $timeout(function(){
                         location.href = "/dnschanges/" + response.data.id;
-                     }, 2000);
+                    }, 2000);
                     $scope.batch = response.data;
                 }
 
                 formatData(payload);
-
                 return dnsChangeService.createBatchChange(payload, true)
                     .then(success)
                     .catch(function (error){
@@ -161,32 +182,56 @@
                 $scope.alerts.push(alert);
             }
 
-            $scope.uploadCSV = function(file) {
-                parseFile(file).then(function(dataLength){
-                    $scope.alerts.push({type: 'success', content: 'Successfully imported ' + dataLength + ' changes.' });
+            function resetFileInput() {
+              $scope.csvInput = null;
+              var inputElement = document.getElementById('batchChangeCsv');
+              if (inputElement) {
+                inputElement.value = null;
+              }
+              if ($scope.createBatchChangeForm && $scope.createBatchChangeForm.batchChangeCsv) {
+                $scope.createBatchChangeForm.batchChangeCsv.$setViewValue(null);
+                $scope.createBatchChangeForm.batchChangeCsv.$render();
+              }
+            }
+
+            $scope.uploadCSV = function(file, batchChangeLimit) {
+                parseFile(file, batchChangeLimit).then(function(dataLength){
+                    $scope.alerts.push({type: 'success', content: 'Successfully imported ' + dataLength + ' DNS changes.' });
+                    resetFileInput();
                 }, function(error) {
                     $scope.alerts.push({type: 'danger', content: error});
                 });
 
-                function parseFile(file) {
+                function parseFile(file, batchChangeLimit) {
                   return $q(function(resolve, reject) {
+                     if (!file || !file.name) {
+                        $log.debug('No file selected or file has no name property');
+                      }
+                    else if (!file.name.endsWith('.csv')) {
+                      reject("Import failed. File should be of ‘.csv’ type.");
+                    }
+                    else {
                       var reader = new FileReader();
                       reader.onload = function(e) {
-                          var rows = e.target.result.split("\n");
-                          if (rows[0].trim() == "Change Type,Record Type,Input Name,TTL,Record Data") {
-                            $scope.newBatch.changes = [];
-                            for(var i = 1; i < rows.length; i++) {
-                              var lengthCheck = rows[i].replace(/,+/g, '').trim().length
-                              if (lengthCheck == 0) { continue; }
-                              parseRow(rows[i])
-                            }
-                            $scope.$apply()
-                            resolve($scope.newBatch.changes.length);
-                          } else {
-                            reject("Import failed. Not a valid file. File should be of ‘.csv’ type.");
+                        var rows = e.target.result.split("\n");
+                        if(rows.length - 1  > batchChangeLimit)
+                        {reject("Import failed. Cannot add more than " + batchChangeLimit + " records per DNS change.");
+                        } else {
+                        if (rows[0].trim() == "Change Type,Record Type,Input Name,TTL,Record Data") {
+                          $scope.newBatch.changes = [];
+                          for(var i = 1; i < rows.length; i++) {
+                            var lengthCheck = rows[i].replace(/,+/g, '').trim().length
+                            if (lengthCheck == 0) { continue; }
+                            parseRow(rows[i])
                           }
-                      }
+                          $scope.$apply()
+                          resolve($scope.newBatch.changes.length);
+                        }  else {
+                          reject("Import failed. CSV header must be: Change Type,Record Type,Input Name,TTL,Record Data");
+                        }
+                      }}
                       reader.readAsText(file);
+                    }
                   });
                 }
 

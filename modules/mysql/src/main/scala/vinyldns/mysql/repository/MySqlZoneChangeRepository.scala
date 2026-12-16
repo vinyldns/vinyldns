@@ -35,12 +35,10 @@ class MySqlZoneChangeRepository
     with Monitored {
   private final val logger = LoggerFactory.getLogger(classOf[MySqlZoneChangeRepository])
 
-  private final val MAX_ACCESSORS = 30
-
   private final val PUT_ZONE_CHANGE =
     sql"""
-      |REPLACE INTO zone_change (change_id, zone_id, data, created_timestamp)
-      |  VALUES ({change_id}, {zone_id}, {data}, {created_timestamp})
+      |REPLACE INTO zone_change (change_id, zone_id, data, created_timestamp, zone_name, zone_status)
+      |  VALUES ({change_id}, {zone_id}, {data}, {created_timestamp},{zone_name}, {zone_status})
       """.stripMargin
 
   private final val BASE_ZONE_CHANGE_SEARCH_SQL =
@@ -49,9 +47,15 @@ class MySqlZoneChangeRepository
       |  FROM zone_change zc
        """.stripMargin
 
-  private final val BASE_GET_ZONES_SQL =
+  private final val BASE_ZONE_NAME_COUNT_SQL =
     """
-      |SELECT z.data
+      |SELECT COUNT(z.name)
+      |  FROM zone z
+       """.stripMargin
+
+  private final val BASE_ZONE_NAME_SEARCH_SQL =
+    """
+      |SELECT z.name
       |  FROM zone z
        """.stripMargin
 
@@ -82,7 +86,9 @@ class MySqlZoneChangeRepository
               'change_id -> zoneChange.id,
               'zone_id -> zoneChange.zoneId,
               'data -> toPB(zoneChange).toByteArray,
-              'created_timestamp -> zoneChange.created.toEpochMilli
+              'created_timestamp -> zoneChange.created.toEpochMilli,
+              'zone_name -> zoneChange.zone.name,
+              'zone_status -> zoneChange.zone.status.toString
             )
             .update()
             .apply()
@@ -138,29 +144,15 @@ class MySqlZoneChangeRepository
     } else {
       // User is not super or support,
       // let's join across to the zone access table so we return only zones a user has access to
-      val accessors = buildZoneSearchAccessorList(user, groupIds)
+      val accessors = MySqlAccessors.buildZoneSearchAccessorList(user, groupIds, logger)
       val questionMarks = List.fill(accessors.size)("?").mkString(",")
       val withAccessorCheck = BASE_ZONE_CHANGE_SEARCH_SQL +
         s"""
            |    JOIN zone_access za ON zc.zone_id = za.zone_id
            |      AND za.accessor_id IN ($questionMarks)
-    """.stripMargin
+        """.stripMargin
       (withAccessorCheck, accessors)
     }
-
-  /* Limit the accessors so that we don't have boundless parameterized queries */
-  private def buildZoneSearchAccessorList(user: User, groupIds: Seq[String]): Seq[String] = {
-    val allAccessors = user.id +: groupIds
-
-    if (allAccessors.length > MAX_ACCESSORS) {
-      logger.warn(
-        s"User ${user.userName} with id ${user.id} is in more than $MAX_ACCESSORS groups, no all zones maybe returned!"
-      )
-    }
-
-    // Take the top 30 accessors, but add "EVERYONE" to the list so that we include zones that have everyone access
-    allAccessors.take(MAX_ACCESSORS) :+ "EVERYONE"
-  }
 
   def listDeletedZones(
                         authPrincipal: AuthPrincipal,
@@ -177,37 +169,50 @@ class MySqlZoneChangeRepository
           val sb = new StringBuilder
           sb.append(withAccessorCheck)
 
+          val zoneResults: Int =
+             SQL(BASE_ZONE_NAME_COUNT_SQL)
+               .map(_.int(1))
+               .single()
+               .apply()
+               .getOrElse(0)
+
+          // Bound parameters for the dynamic WHERE clause, in placeholder order
+          // (after the accessor join params).
+          val filterParams = scala.collection.mutable.ListBuffer[Any]()
+
+          sb.append(" WHERE ")
+
+          if (zoneResults != 0) sb.append(s" zc.zone_name NOT IN ($BASE_ZONE_NAME_SEARCH_SQL) AND ")
+
+          sb.append(" zc.zone_status = 'Deleted' ")
+
+          // '*' is the only user-facing wildcard; literal LIKE metacharacters are
+          // escaped and the pattern is bound, never interpolated into SQL.
+          zoneNameFilter.foreach { flt =>
+            // '\\\\' in this plain string literal is two backslashes at runtime,
+            // which MySQL parses to the single backslash escape char.
+            sb.append(" AND zc.zone_name LIKE ? ESCAPE '\\\\'")
+            filterParams += LikePattern.prefix(flt)
+          }
+
+          val resultOrdering = s"""|    GROUP BY zc.zone_name
+                                   |    ORDER BY zc.created_timestamp DESC
+                                 """.stripMargin
+
+          sb.append(resultOrdering)
+
           val query = sb.toString
 
-          val zoneChangeResults: List[ZoneChange] =
-            SQL(query)
-              .bind(accessors: _*)
-              .map(extractZoneChange(1))
-              .list()
-              .apply()
-
-          val zoneResults: List[Zone] =
-            SQL(BASE_GET_ZONES_SQL)
-              .map(extractZone(1))
-              .list()
-              .apply()
-
-          val zoneNotInZoneChange: List[ZoneChange] =
-            zoneChangeResults.filter(z=> !zoneResults.map(_.name).contains(z.zone.name) && z.zone.status != ZoneStatus.Active)
-
           val deletedZoneResults: List[ZoneChange] =
-            zoneNotInZoneChange.filter(_.zone.status.equals(ZoneStatus.Deleted)).distinct.sortBy(_.zone.updated).reverse
-
-          val results: List[ZoneChange] =
-            if (zoneNameFilter.nonEmpty) {
-              deletedZoneResults.filter(r => r.zone.name.contains(zoneNameFilter.getOrElse("not found")))
-            } else {
-              deletedZoneResults
-            }
+            SQL(query)
+              .bind(accessors ++ filterParams.toList: _*)
+              .map(extractZoneChange(1))
+                .list()
+                .apply()
 
           val deletedZonesWithStartFrom: List[ZoneChange] = startFrom match {
-            case Some(zoneId) => results.dropWhile(_.zone.id != zoneId)
-            case None => results
+            case Some(zoneId) => deletedZoneResults.dropWhile(_.zone.id != zoneId)
+            case None => deletedZoneResults
           }
 
           val deletedZonesWithMaxItems = deletedZonesWithStartFrom.take(maxItems + 1)
@@ -246,9 +251,5 @@ class MySqlZoneChangeRepository
 
   private def extractZoneChange(colIndex: Int): WrappedResultSet => ZoneChange = res => {
     fromPB(VinylDNSProto.ZoneChange.parseFrom(res.bytes(colIndex)))
-  }
-
-  private def extractZone(columnIndex: Int): WrappedResultSet => Zone = res => {
-    fromPB(VinylDNSProto.Zone.parseFrom(res.bytes(columnIndex)))
   }
 }

@@ -7,7 +7,7 @@ section: "api"
 # Create Zone
 
 Connects user to an existing zone. User must be a member of the group that has access to the zone. Connection info is optional,
-if no info is provided the default VinylDNS connections will be used
+if no info is provided the default VinylDNS connections will be used.
 
 #### HTTP REQUEST
 
@@ -15,7 +15,7 @@ if no info is provided the default VinylDNS connections will be used
 
 #### HTTP REQUEST PARAMS
 
-**zone fields**  - adminGroupId, name, and email are required - refer to [zone model](zone-model.html) |
+**Zone fields** - adminGroupId, name, and email are required. Refer to [zone model](zone-model.html).
 
 #### EXAMPLE HTTP REQUEST
 ```json
@@ -40,8 +40,8 @@ Code          | description |
 
 name          | type          | description |
  ------------ | ------------- | :---------- |
-status        | string       | Status of zone change |
-zone          | map          | Refer to [zone model](zone-model.html)  |
+status        | string        | Status of zone change |
+zone          | map           | Refer to [zone model](zone-model.html)  |
 created       | string        | The timestamp (UTC) the change was initiated |
 changeType    | string        | Type of change requested (Create, Update, Sync, Delete); in this case Create |
 userId        | string        | The user id that initiated the change |
@@ -72,4 +72,10 @@ id            | string        | The ID of the change.  This is not the ID of the
   "userId": "vinyl",
   "id": "dd449c27-bed5-4cd5-95e6-4c54fb20d930"
 }
+```
+
+#### EXAMPLE ERROR RESPONSE
+
+```text
+Zone with name dummy. already exists. Please contact test@example.com to request access to the zone.
 ```

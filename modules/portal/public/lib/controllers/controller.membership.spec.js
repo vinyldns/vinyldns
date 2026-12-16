@@ -494,11 +494,17 @@ describe('Controller: MembershipController', function () {
             .and.stub()
             .and.returnValue(this.q.when(response));
 
-        this.scope.refresh();
+        this.scope.refreshGroupChanges();
         this.scope.$digest();
 
         expect(getGroupChangesSets.calls.count()).toBe(1);
         expect(this.scope.groupChanges).toEqual(response.data.changes);
+    });
+
+    it('formats change messages as plain text with preserved line breaks', function () {
+        expect(this.scope.changeMessage('Sentence one. Sentence two.<script>alert(1)</script>')).toBe(
+            'Sentence one.\nSentence two.<script>alert(1)</script>'
+        );
     });
 
     it('nextPage should call getGroupChanges with the correct parameters', function () {

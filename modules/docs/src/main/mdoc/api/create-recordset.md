@@ -6,7 +6,7 @@ section: "api"
 
 # Create RecordSet
 
-Creates a RecordSet in a specified zone
+Creates a RecordSet in a specified zone.
 
 #### HTTP REQUEST
 
@@ -107,4 +107,10 @@ singleBatchChangeIds |  array of SingleBatchChange Id objects  | If the recordse
   "id": "fef81f0b-f439-462d-88df-c773d3686c9b",
   "singleBatchChangeIds": []
 }
+```
+
+#### EXAMPLE ERROR RESPONSE
+
+```text
+RecordSet with name foo and type A already exists in zone vinyl.
 ```

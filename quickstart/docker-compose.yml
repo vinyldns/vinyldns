@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
 
   # LDAP container hosting example users
@@ -9,7 +7,20 @@ services:
     ports:
       - "19004:19004"
 
-  # Integration image hosting r53, sns, sqs, bind, and mysql
+  pdns-auth:
+    container_name: "vinyldns-pdns-auth"
+    image: powerdns/pdns-auth-master
+    volumes:
+      - ./pdns/pdns.conf:/etc/powerdns/pdns.conf
+    environment:
+      PDNS_AUTH_API_KEY: "vinyldns_pdns_auth_api_key"
+
+    ports:
+      - "19005:19005"
+      - "1053:53"
+      - "1053:53/udp"
+
+  # Integration image hosting r53, sns, sqs, bind and mysql
   integration:
     container_name: "vinyldns-api-integration"
     hostname: "vinyldns-integration"
@@ -24,8 +35,10 @@ services:
     env_file:
       - "${ENV_FILE:-.env}"
     ports:
-      - "19001-19003:19001-19003/tcp"
+      - "19000-19003:19000-19003/tcp"
       - "19001:19001/udp"
+    depends_on:
+      - pdns-auth
 
   # The VinylDNS API
   api:
@@ -38,9 +51,11 @@ services:
       args:
         VINYLDNS_VERSION: "${VINYLDNS_IMAGE_VERSION}"
         DOCKER_FILE_PATH: "build/docker/api"
+    environment:
+      WAIT_FOR_LOCALSTACK: "true"
     volumes:
       - ../build/docker/api/application.conf:/opt/vinyldns/conf/application.conf
-      - ../build/docker/api/logback.xml:/opt/vinyldns/conf/logback.xml
+      - ../build/docker/api/log4j2.xml:/opt/vinyldns/conf/log4j2.xml
     env_file:
       - "${ENV_FILE:-.env}"
     ports:
@@ -65,7 +80,7 @@ services:
       - "${PORTAL_PORT}:${PORTAL_PORT}"
     volumes:
       - ../build/docker/portal/application.conf:/opt/vinyldns/conf/application.conf
-      - ../build/docker/portal/logback.xml:/opt/vinyldns/conf/logback.xml
+      - ../build/docker/portal/log4j2.xml:/opt/vinyldns/conf/log4j2.xml
     depends_on:
       - ldap
 

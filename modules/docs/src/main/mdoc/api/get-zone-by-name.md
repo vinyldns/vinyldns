@@ -6,11 +6,17 @@ section: "api"
 
 # Get Zone by Name
 
-Retrieves a zone with the matching zone name
+Retrieves a zone with the matching zone name.
 
 #### HTTP REQUEST
 
 > GET /zones/name/{zoneName}
+
+#### EXAMPLE HTTP REQUEST
+
+```http
+GET /zones/name/system-test.
+```
 
 #### HTTP RESPONSE TYPES
 
@@ -25,7 +31,7 @@ Code          | description |
 
 name          | type          | description |
  ------------ | ------------- | :---------- |
-zone          | map          | refer to [zone model](zone-model.html) |
+zone          | map           | Refer to [zone model](zone-model.html) |
 
 #### EXAMPLE RESPONSE
 
@@ -58,4 +64,10 @@ zone          | map          | refer to [zone model](zone-model.html) |
     "latestSync": "2016-12-16T15:27:26Z"
   }
 }
+```
+
+#### EXAMPLE ERROR RESPONSE
+
+```text
+Zone with name not-shared. does not exists
 ```

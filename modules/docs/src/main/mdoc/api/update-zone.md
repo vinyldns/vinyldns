@@ -14,7 +14,7 @@ Updates an existing zone that has already been connected to.  Used to update the
 
 #### HTTP REQUEST PARAMS
 
-**zone fields**, refer to [zone model](zone-model.html) |
+**Zone fields** - Refer to [zone model](zone-model.html).
 
 #### EXAMPLE HTTP REQUEST
 
@@ -54,7 +54,7 @@ Code          | description |
 
 name          | type          | description |
  ------------ | ------------- | :---------- |
-zone          | map          | Zone sent with update request, refer to [zone model](zone-model.html)  |
+zone          | map           | Zone sent with update request. Refer to [zone model](zone-model.html)  |
 userId        | string        | The user id that initiated the change |
 changeType    | string        | Type of change requested (Create, Update, Sync, Delete); in this case Update |
 created       | string        | The timestamp (UTC) the change was initiated |
@@ -86,4 +86,10 @@ status        | string        | The status of the zone change
   "created": "2017-02-23T19:23:26Z",
   "id": "d1fcd28d-61fe-4c24-ac0b-4377d66d50db"
 }
+```
+
+#### EXAMPLE ERROR RESPONSE
+
+```text
+Invalid backendId: [Some(dummy-backend)]; please check system configuration
 ```
