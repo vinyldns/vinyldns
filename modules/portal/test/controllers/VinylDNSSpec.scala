@@ -667,6 +667,48 @@ class VinylDNSSpec extends Specification with Mockito with TestApplicationData w
     }
 
     ".login" should {
+      "reject an empty password without calling the authenticator" in new WithApplication(app) {
+        val response = vinyldnsPortal
+          .login()
+          .apply(
+            FakeRequest()
+              .withFormUrlEncodedBody("username" -> "frodo", "password" -> "")
+          )
+
+        status(response) mustEqual 303
+        redirectLocation(response) must beSome("/login")
+        flash(response).get("danger") must beSome("Invalid username or password")
+        there.was(no(authenticator).authenticate(anyString, anyString))
+      }
+
+      "reject a whitespace-only password without calling the authenticator" in new WithApplication(app) {
+        val response = vinyldnsPortal
+          .login()
+          .apply(
+            FakeRequest()
+              .withFormUrlEncodedBody("username" -> "frodo", "password" -> "   ")
+          )
+
+        status(response) mustEqual 303
+        redirectLocation(response) must beSome("/login")
+        flash(response).get("danger") must beSome("Invalid username or password")
+        there.was(no(authenticator).authenticate(anyString, anyString))
+      }
+
+      "reject an empty username without calling the authenticator" in new WithApplication(app) {
+        val response = vinyldnsPortal
+          .login()
+          .apply(
+            FakeRequest()
+              .withFormUrlEncodedBody("username" -> "", "password" -> "secondbreakfast")
+          )
+
+        status(response) mustEqual 303
+        redirectLocation(response) must beSome("/login")
+        flash(response).get("danger") must beSome("Invalid username or password")
+        there.was(no(authenticator).authenticate(anyString, anyString))
+      }
+
       "if login is correct with a valid key" should {
         "call the authenticator and the account accessor" in new WithApplication(app) {
           authenticator.authenticate("frodo", "secondbreakfast").returns(Right(frodoDetails))

@@ -179,6 +179,30 @@ class LdapAuthenticatorSpec extends Specification with Mockito {
 
         noDomainsLdapAuthenticator.authenticate("someUserName", "somePassword") must beLeft
       }
+
+      "reject an empty password before attempting any LDAP bind" in {
+        val mocks = createMocks
+        val underTest = new LdapAuthenticator(
+          List(testDomain1, testDomain2),
+          mocks.byDomainAuthenticator,
+          ServiceAccount("", "service", "password")
+        )
+
+        underTest.authenticate("foo", "") must beLeft(InvalidCredentials("foo"))
+        there.was(no(mocks.contextCreator).apply(anyString, anyString))
+      }
+
+      "reject a whitespace-only password before attempting any LDAP bind" in {
+        val mocks = createMocks
+        val underTest = new LdapAuthenticator(
+          List(testDomain1, testDomain2),
+          mocks.byDomainAuthenticator,
+          ServiceAccount("", "service", "password")
+        )
+
+        underTest.authenticate("foo", "   ") must beLeft(InvalidCredentials("foo"))
+        there.was(no(mocks.contextCreator).apply(anyString, anyString))
+      }
     }
     ".lookup" should {
       "lookup first with 1st domain" in {
@@ -389,20 +413,6 @@ class LdapAuthenticatorSpec extends Specification with Mockito {
   }
 
   "LdapByDomainAuthenticator" should {
-    "reject empty passwords without attempting LDAP bind" in {
-      val mocks = createMocks
-      val response = mocks.byDomainAuthenticator.authenticate(testDomain1, "foo", "")
-
-      response must beLeft(InvalidCredentials("foo"))
-    }
-
-    "reject whitespace-only passwords without attempting LDAP bind" in {
-      val mocks = createMocks
-      val response = mocks.byDomainAuthenticator.authenticate(testDomain1, "foo", "   ")
-
-      response must beLeft(InvalidCredentials("foo"))
-    }
-
     "return an error message if authenticated but no LDAP record is found" in {
       val mocks = createMocks
       mocks.searchResults.hasMore.returns(false)
