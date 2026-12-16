@@ -179,6 +179,30 @@ class LdapAuthenticatorSpec extends Specification with Mockito {
 
         noDomainsLdapAuthenticator.authenticate("someUserName", "somePassword") must beLeft
       }
+
+      "reject an empty password before attempting any LDAP bind" in {
+        val mocks = createMocks
+        val underTest = new LdapAuthenticator(
+          List(testDomain1, testDomain2),
+          mocks.byDomainAuthenticator,
+          ServiceAccount("", "service", "password")
+        )
+
+        underTest.authenticate("foo", "") must beLeft(InvalidCredentials("foo"))
+        there.was(no(mocks.contextCreator).apply(anyString, anyString))
+      }
+
+      "reject a whitespace-only password before attempting any LDAP bind" in {
+        val mocks = createMocks
+        val underTest = new LdapAuthenticator(
+          List(testDomain1, testDomain2),
+          mocks.byDomainAuthenticator,
+          ServiceAccount("", "service", "password")
+        )
+
+        underTest.authenticate("foo", "   ") must beLeft(InvalidCredentials("foo"))
+        there.was(no(mocks.contextCreator).apply(anyString, anyString))
+      }
     }
     ".lookup" should {
       "lookup first with 1st domain" in {

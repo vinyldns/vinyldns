@@ -159,7 +159,6 @@ object LdapAuthenticator {
         username: String,
         password: String
     ): Either[LdapException, LdapUserDetails] = {
-
       // Login as the service account
       val qualifiedName =
         if (settings.ldapDomain.isEmpty) settings.ldapUser
@@ -285,8 +284,9 @@ class LdapAuthenticator(
     }
 
   def authenticate(username: String, password: String): Either[LdapException, LdapUserDetails] =
+    if (password.trim.isEmpty) Left(InvalidCredentials(username))
     // Need to check domains here due to recursive nature of findUserDetails
-    if (searchBase.isEmpty) Left(NoLdapSearchDomainsConfigured())
+    else if (searchBase.isEmpty) Left(NoLdapSearchDomainsConfigured())
     else
       findUserDetails(searchBase, username, authenticator.authenticate(_, username, password), true)
 
