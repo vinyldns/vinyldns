@@ -50,7 +50,6 @@ import vinyldns.core.domain.zone._
 import vinyldns.core.domain.zone.generate._
 
 import scala.concurrent.Await
-import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration._
 
 class ZoneServiceIntegrationSpec
@@ -69,7 +68,6 @@ class ZoneServiceIntegrationSpec
   private val recordSetRepo = recordSetRepository
   private val zoneRepo: ZoneRepository = zoneRepository
   private val mockMembershipService = mock[MembershipService]
-  private implicit val cs: ContextShift[IO] = IO.contextShift(global)
   // it-tests run inside the vinyldns-api-integration container (see test/api/integration/Makefile),
   // which attaches to the same docker network as the vinyldns-pdns-auth sibling container started
   // by that Makefile's start-pdns target - so the sibling's hostname is used, not localhost.
@@ -166,7 +164,7 @@ class ZoneServiceIntegrationSpec
     mockGenerateZoneRepository,
     mock[GroupChangeRepository],
     recordSetRepo,
-    ValidEmailConfig(valid_domains = List("test.com"), 2)
+    () => ValidEmailConfig(valid_domains = List("test.com"), 2)
   )
 
   val bindZoneGenerationResponse: ZoneGenerationResponse =
@@ -269,7 +267,7 @@ class ZoneServiceIntegrationSpec
       zoneRepo,
       mockGroupRepoForGenerate,
       mockGenerateZoneRepository,
-      new ZoneValidations(1000),
+      new ZoneValidations(IO(1000)),
       new AccessValidations(),
       NoOpCrypto.instance,
       realMembershipServiceForGenerate,
@@ -280,7 +278,7 @@ class ZoneServiceIntegrationSpec
       zoneRepo,
       mockGroupRepoForGenerate,
       mockGenerateZoneRepository,
-      new ZoneValidations(1000),
+      new ZoneValidations(IO(1000)),
       new AccessValidations(),
       NoOpCrypto.instance,
       realMembershipServiceForGenerate,
