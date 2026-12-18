@@ -252,10 +252,10 @@ class RuntimeVinylDNSConfigIntegrationSpec
       RuntimeVinylDNSConfig.useRecordSetCache.unsafeRunSync() shouldBe true
     }
 
-    "fall back to reference.conf for syncDelay when DB key is absent" in {
+    "fall back to application.conf for syncDelay when DB key is absent" in {
       applyDb()
-      // reference.conf: sync-delay = 600000
-      RuntimeVinylDNSConfig.syncDelay.unsafeRunSync() shouldBe 600000
+      // test application.conf: sync-delay = 10000 (overrides reference.conf's 600000)
+      RuntimeVinylDNSConfig.syncDelay.unsafeRunSync() shouldBe 10000
     }
   }
 

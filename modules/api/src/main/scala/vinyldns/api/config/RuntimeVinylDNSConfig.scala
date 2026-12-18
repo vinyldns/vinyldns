@@ -41,6 +41,7 @@ object RuntimeVinylDNSConfig {
 
   private val logger: Logger = LoggerFactory.getLogger(getClass)
 
+  private val rawConfigLock = new Object
   @volatile private var rawConfig: Config = ConfigFactory.load()
   @volatile private var runtimeRef: Ref[IO, VinylDNSConfig] = _
   @volatile private var _current: VinylDNSConfig = _
@@ -193,12 +194,24 @@ object RuntimeVinylDNSConfig {
    *  Called by POST /appconfig/reload so file edits also take effect without restart. */
   def reload(): IO[Unit] =
     for {
-      _ <- IO {
-        ConfigFactory.invalidateCaches()
-        rawConfig = ConfigFactory.load()
+      raw <- IO {
+        // Other threads calling ConfigFactory.load() can race with invalidateCaches() and see a
+        // config without the application file, so retry and otherwise keep the previous config.
+        val loaded = rawConfigLock.synchronized {
+          val fresh = Iterator
+            .continually {
+              ConfigFactory.invalidateCaches()
+              ConfigFactory.load()
+            }
+            .take(5)
+            .find(_.hasPath("vinyldns"))
+          fresh.foreach(rawConfig = _)
+          rawConfig
+        }
         logger.info("[RuntimeConfig:reload] Raw config reloaded")
+        loaded
       }
-      cfg <- VinylDNSConfig.loadFrom(rawConfig)
+      cfg <- VinylDNSConfig.loadFrom(raw)
       _ <- runtimeRef.set(cfg)
       _ <- IO {
         _current = cfg

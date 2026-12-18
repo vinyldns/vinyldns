@@ -73,13 +73,18 @@ class ZoneServiceIntegrationSpec
   // it-tests run inside the vinyldns-api-integration container (see test/api/integration/Makefile),
   // which attaches to the same docker network as the vinyldns-pdns-auth sibling container started
   // by that Makefile's start-pdns target - so the sibling's hostname is used, not localhost.
+  // Outside a container (e.g. sbt on the host with quickstart --deps-only) pdns is published on localhost.
+  private val pdnsHost: String = sys.env.getOrElse(
+    "PDNS_AUTH_HOST",
+    if (java.nio.file.Files.exists(java.nio.file.Paths.get("/.dockerenv"))) "vinyldns-pdns-auth" else "localhost"
+  )
   val mockDnsProviderApiConnection = DnsProviderApiConnection(
     providers = Map(
       "powerdns" -> DnsProviderConfig(
         endpoints = Map(
-          "create-zone" -> "http://vinyldns-pdns-auth:19005/api/v1/servers/localhost/zones",
-          "delete-zone" -> "http://vinyldns-pdns-auth:19005/api/v1/servers/localhost/zones/{{zoneName}}",
-          "update-zone" -> "http://vinyldns-pdns-auth:19005/api/v1/servers/localhost/zones/{{zoneName}}"
+          "create-zone" -> s"http://$pdnsHost:19005/api/v1/servers/localhost/zones",
+          "delete-zone" -> s"http://$pdnsHost:19005/api/v1/servers/localhost/zones/{{zoneName}}",
+          "update-zone" -> s"http://$pdnsHost:19005/api/v1/servers/localhost/zones/{{zoneName}}"
         ),
         requestTemplates = Map(
           "create-zone" -> """
