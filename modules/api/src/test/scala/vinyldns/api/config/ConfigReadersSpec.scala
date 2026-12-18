@@ -43,7 +43,7 @@ class ConfigReadersSpec extends AnyWordSpec with Matchers {
       cfg.healthCheckTimeout                    shouldBe 10000
       cfg.defaultTtl                            shouldBe 7200
       cfg.maxZoneSize                           shouldBe 60000
-      cfg.syncDelay                             shouldBe 600000
+      cfg.syncDelay                             shouldBe 10000 // test application.conf overrides reference.conf (600000)
       cfg.validateRecordLookupAgainstDnsBackend shouldBe false
       cfg.processingDisabled                    shouldBe false
       cfg.useRecordSetCache                     shouldBe false
