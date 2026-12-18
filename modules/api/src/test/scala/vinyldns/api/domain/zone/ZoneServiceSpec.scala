@@ -25,9 +25,9 @@ import cats.implicits._
 import vinyldns.api.Interfaces._
 import cats.effect._
 import org.scalatest.{BeforeAndAfterEach, EitherValues}
-import vinyldns.api.config.ValidEmailConfig
 import vinyldns.api.domain.access.AccessValidations
 import vinyldns.api.domain.membership.{EmailValidationError, MembershipService}
+import vinyldns.api.config.ValidEmailConfig
 import vinyldns.core.domain.record.RecordSetRepository
 import vinyldns.api.repository.TestDataLoader
 import vinyldns.core.domain.auth.AuthPrincipal
@@ -66,8 +66,8 @@ class ZoneServiceSpec
   private val mockGroupChangeRepo = mock[GroupChangeRepository]
   private val mockRecordSetRepo = mock[RecordSetRepository]
   private val mockGenerateZoneRepo = mock[GenerateZoneRepository]
-  private val mockValidEmailConfig = ValidEmailConfig(valid_domains = List("test.com", "*dummy.com"),2)
-  private val mockValidEmailConfigEmpty = ValidEmailConfig(valid_domains = List(),2)
+  private val mockValidEmailConfig = ValidEmailConfig(List("test.com", "*dummy.com"), 2)
+  private val mockValidEmailConfigEmpty = ValidEmailConfig(Nil, 2)
 
   private val mockMembershipService = new MembershipService(mockGroupRepo,
     mockUserRepo,
@@ -76,7 +76,8 @@ class ZoneServiceSpec
     mockGenerateZoneRepo,
     mockGroupChangeRepo,
     mockRecordSetRepo,
-    mockValidEmailConfig)
+    () => mockValidEmailConfig
+    )
 
 
 
@@ -101,7 +102,7 @@ class ZoneServiceSpec
     mockZoneChangeRepo,
     TestConnectionValidator,
     mockMessageQueue,
-    new ZoneValidations(1000),
+    new ZoneValidations(IO(1000)),
     new AccessValidations(),
     mockBackendResolver,
     NoOpCrypto.instance,
@@ -114,7 +115,7 @@ class ZoneServiceSpec
     mockZoneChangeRepo,
     TestConnectionValidator,
     mockMessageQueue,
-    new ZoneValidations(1000),
+    new ZoneValidations(IO(1000)),
     new AccessValidations(),
     mockBackendResolver,
     NoOpCrypto.instance,
@@ -125,7 +126,25 @@ class ZoneServiceSpec
       mockGenerateZoneRepo,
       mockGroupChangeRepo,
       mockRecordSetRepo,
-      mockValidEmailConfigEmpty)
+      () => mockValidEmailConfigEmpty
+      )
+  )
+
+  private val createZoneAuthorized = ConnectZoneInput(
+    "ok.zone.recordsets.",
+    "test@test.com",
+    adminGroupId = okGroup.id
+  )
+
+  private val sharedZoneWithConnection =
+    Zone(createZoneAuthorized.copy(connection = testConnection, shared = true), false)
+
+  private val updateZoneAuthorized = UpdateZoneInput(
+    okZone.id,
+    "ok.zone.recordsets.",
+    "test@test.com",
+    connection = testConnection,
+    adminGroupId = okGroup.id
   )
 
   override protected def beforeEach(): Unit = {
@@ -569,7 +588,7 @@ class ZoneServiceSpec
 
     "succeed if zone shared flag is updated and user is a super user" in {
       val newZone = updateZoneAuthorized.copy(shared = false)
-      doReturn(IO.pure(Some(Zone(createZoneAuthorized.copy(shared = true), false))))
+      doReturn(IO.pure(Some(sharedZoneWithConnection)))
         .when(mockZoneRepo)
         .getZone(newZone.id)
 
@@ -583,7 +602,7 @@ class ZoneServiceSpec
 
     "succeed if zone shared flag is updated and user is both a zone admin and support user" in {
       val newZone = updateZoneAuthorized.copy(shared = false)
-      doReturn(IO.pure(Some(Zone(createZoneAuthorized.copy(shared = true), false))))
+      doReturn(IO.pure(Some(sharedZoneWithConnection)))
         .when(mockZoneRepo)
         .getZone(newZone.id)
 
@@ -598,7 +617,7 @@ class ZoneServiceSpec
     "return a NotAuthorizedError if zone shared flag is updated and user is not a super or zone admin " +
       "and support user" in {
       val newZone = updateZoneAuthorized.copy(shared = false)
-      doReturn(IO.pure(Some(Zone(createZoneAuthorized.copy(shared = true), false))))
+      doReturn(IO.pure(Some(sharedZoneWithConnection)))
         .when(mockZoneRepo)
         .getZone(newZone.id)
 
@@ -608,7 +627,7 @@ class ZoneServiceSpec
 
     "succeed if zone shared flag is unchanged and user is not a super or zone admin and support user" in {
       val newZone = updateZoneAuthorized.copy(shared = true, adminGroupId = okGroup.id)
-      doReturn(IO.pure(Some(Zone(createZoneAuthorized.copy(shared = true), false))))
+      doReturn(IO.pure(Some(sharedZoneWithConnection)))
         .when(mockZoneRepo)
         .getZone(newZone.id)
 

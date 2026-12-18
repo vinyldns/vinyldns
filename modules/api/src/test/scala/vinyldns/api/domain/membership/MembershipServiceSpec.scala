@@ -62,7 +62,7 @@ class MembershipServiceSpec
     mockGenerateZoneRepo,
     mockGroupChangeRepo,
     mockRecordSetRepo,
-    mockValidEmailConfig
+    () => mockValidEmailConfig
   )
   private val backingServiceNew = new MembershipService(
     mockGroupRepo,
@@ -72,7 +72,7 @@ class MembershipServiceSpec
     mockGenerateZoneRepo,
     mockGroupChangeRepo,
     mockRecordSetRepo,
-    mockValidEmailConfigNew
+    () => mockValidEmailConfigNew
   )
   private val underTest = spy(backingService)
   private val underTestNew = spy(backingServiceNew)

@@ -22,12 +22,21 @@ import org.scalatestplus.mockito.MockitoSugar
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import vinyldns.core.domain.batch.BatchChangeRepository
-import vinyldns.core.domain.membership.{GroupChangeRepository, GroupRepository, MembershipRepository, UserRepository}
-import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
+import vinyldns.core.domain.config.AppConfigRepository
+import vinyldns.core.domain.membership.{
+  GroupChangeRepository,
+  GroupRepository,
+  MembershipRepository,
+  UserRepository
+}
+import vinyldns.core.domain.record.{
+  RecordChangeRepository,
+  RecordSetCacheRepository,
+  RecordSetRepository
+}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
 import vinyldns.core.domain.zone.generate.GenerateZoneRepository
 import vinyldns.core.repository.{DataStore, DataStoreConfig, RepositoriesConfig}
-import vinyldns.core.task.TaskRepository
 
 class ApiDataAccessorProviderSpec
     extends AnyWordSpec
@@ -40,21 +49,22 @@ class ApiDataAccessorProviderSpec
     val placeholderConfig: Config = ConfigFactory.parseString("{}")
     val enabled = Some(placeholderConfig)
 
-    val allEnabledReposConfig = RepositoriesConfig(
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      enabled,
-      None,
-      enabled
-    )
+        val allEnabledReposConfig = RepositoriesConfig(
+      user = enabled,
+      group = enabled,
+      membership = enabled,
+      groupChange = enabled,
+      recordSet = enabled,
+      recordChange = enabled,
+      recordSetCache = enabled,
+      zoneChange = enabled,
+      zone = enabled,
+      batchChange = enabled,
+      userChange = None,
+      task = None,
+      appConfig = enabled,
+      generateZone = enabled
+        )
 
     val user = mock[UserRepository]
     val group = mock[GroupRepository]
@@ -67,7 +77,7 @@ class ApiDataAccessorProviderSpec
     val zoneChange = mock[ZoneChangeRepository]
     val zone = mock[ZoneRepository]
     val batchChange = mock[BatchChangeRepository]
-    val task = mock[TaskRepository]
+    val appConfig = mock[AppConfigRepository]
     val generateZone = mock[GenerateZoneRepository]
 
     "create an accessor if all repos can be pulled from the right datastore" in {
@@ -85,10 +95,9 @@ class ApiDataAccessorProviderSpec
         Some(zoneChange),
         Some(zone),
         Some(batchChange),
-        None,
-        Some(task),
-        Some(generateZone),
-      ) // API doesn't use Task repository
+        appConfigRepository = Some(appConfig),
+        generateZoneRepository = Some(generateZone)
+      )
 
       ApiDataAccessorProvider.create(List((enabledConfig, enabledDataStore))) should be(valid)
     }

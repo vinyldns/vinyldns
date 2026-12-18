@@ -19,6 +19,7 @@ package vinyldns.api.repository
 import cats.data.ValidatedNel
 import cats.implicits._
 import vinyldns.core.domain.batch.BatchChangeRepository
+import vinyldns.core.domain.config.AppConfigRepository
 import vinyldns.core.domain.membership._
 import vinyldns.core.domain.record.{RecordChangeRepository, RecordSetCacheRepository, RecordSetRepository}
 import vinyldns.core.domain.zone.{ZoneChangeRepository, ZoneRepository}
@@ -40,6 +41,7 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       zoneChange,
       zone,
       batchChange,
+      appConfig,
       generateZone
     )
 
@@ -57,6 +59,7 @@ object ApiDataAccessorProvider extends DataAccessorProvider[ApiDataAccessor] {
       getRepoOf[ZoneChangeRepository](dataStores, zoneChange),
       getRepoOf[ZoneRepository](dataStores, zone),
       getRepoOf[BatchChangeRepository](dataStores, batchChange),
+      getRepoOf[AppConfigRepository](dataStores, appConfig),
       getRepoOf[GenerateZoneRepository](dataStores, generateZone)
     ).mapN(ApiDataAccessor)
 }

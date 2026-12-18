@@ -30,7 +30,6 @@ import org.scalatest.OneInstancePerTest
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import vinyldns.api.Interfaces._
-import vinyldns.api.config.LimitsConfig
 import vinyldns.api.domain.zone.{ZoneServiceAlgebra, _}
 import vinyldns.core.TestMembershipData._
 import vinyldns.core.TestZoneData._
@@ -244,11 +243,13 @@ class ZoneRoutingSpec
     )
   )
 
-  val testLimitConfig: LimitsConfig =
-    LimitsConfig(100,100,1000,1500,100,100,100)
-
   val zoneRoute: Route =
-    new ZoneRoute(TestZoneService, TestZoneService, testLimitConfig, new TestVinylDNSAuthenticator(okAuth), crypto).getRoutes
+    new ZoneRoute(
+      TestZoneService,
+      TestZoneService,
+      new TestVinylDNSAuthenticator(okAuth),
+      crypto
+    ).getRoutes
 
   object TestZoneService extends ZoneServiceAlgebra with GenerateZoneServiceAlgebra {
     def connectToZone(
