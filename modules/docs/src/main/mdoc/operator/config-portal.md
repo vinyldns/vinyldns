@@ -261,6 +261,46 @@ crypto {
 }
 ```
 
+### Upgrading JavaCrypto
+
+`JavaCrypto` requires a 256-bit secret (64 hexadecimal characters). Existing 128- or 192-bit keys now
+prevent startup. Deployments using `NoOpCrypto` are unaffected.
+
+Before upgrading a deployment that uses a shorter key:
+
+1. Pause writes and back up the encrypted data and crypto configuration.
+2. Keep the original key and a reader that supports it available. Using a controlled migration process,
+   decrypt stored user secrets and zone connection / transfer TSIG keys with the original key, then
+   re-encrypt the plaintext with a new 256-bit key. Passing existing `ENC:` values to `encrypt()` does
+   not re-encrypt them. No migration tool is included.
+3. Verify the migrated values with the new key before switching `CRYPTO_SECRET` on all API and portal
+   instances together. Retain the backup and original key for recovery. Changing `CRYPTO_SECRET`
+   alone leaves existing encrypted values unreadable.
+
+CBC decryption now removes only trailing NUL padding from the old encoding. Earlier releases also
+trimmed leading and trailing whitespace; spaces, tabs and newlines are now preserved, including in
+existing stored values. Review consumers that relied on that trimming and explicitly normalize any
+affected secrets during migration rather than relying on decryption to change their contents.
+
+### JavaCrypto ciphertext format
+
+`JavaCrypto` encrypts new values with AES-256-GCM (authenticated encryption) and stores them as
+`ENC:v2:<base64(IV || ciphertext || tag)>`. Values written by earlier releases
+(`ENC:<base64(IV || AES-CBC ciphertext)>`) can still be decrypted, but are not automatically migrated.
+Values passed through with the `ENC:` prefix remain in the legacy format until explicitly decrypted
+and re-encrypted from plaintext. Custom zone connection additions and changes are disabled on
+`version-0.22.2-beta.1`, so stored TSIG keys require a separate migration process; ordinary zone saves
+do not convert them to GCM.
+
+Any modification of an `ENC:v2:` value is detected, and all decryption failures surface as the same generic error.
+At the crypto layer, `ENC:v2:` values must authenticate against the configured secret, while legacy
+`ENC:` values are checked for structure only and are NOT authenticated. Malformed values supplied as
+zone connection keys receive `400 Bad Request`. Structurally valid ciphertext does not bypass the
+separate restriction on adding or changing custom zone connections.
+
+Because older releases cannot read `ENC:v2:` values, upgrade the API and the portal together and do not roll back to an
+older release once new values have been written.
+
 ## Custom Links
 Custom links display either on the nav bar once logged in, or on the log in screen.  These links are useful to point
 to internal documentation and procedures.  For example, how to raise certain tickets with engineering, or
