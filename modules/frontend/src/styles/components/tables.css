@@ -131,8 +131,17 @@
   overflow: auto;
   max-height: 55vh;
   box-shadow: 0 2px 12px rgb(13 110 253 / 7%);
-  border: 1px solid #dce8fb;
+  border: 1px solid #e2e8f0;
   max-width: 100%;
+}
+
+/* Groups list page: fill the remaining viewport height instead of the fixed 55vh cap */
+.vds-groups-table-wrap--fill {
+  max-height: calc(100vh - 400px);
+}
+
+.vds-groups-table-wrap--fill-no-cards {
+  max-height: calc(97vh - 250px);
 }
 
 .vds-groups-table {
@@ -145,22 +154,22 @@
 }
 
 .vds-groups-table thead tr {
-  background: #eaf2ff;
-  border-bottom: 2px solid #c7deff;
+  background: #f1f5f9;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .vds-groups-table thead th {
-  padding: 10px;
+  padding: 8px 6px;
   font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #4a6fa5;
+  color: #475569;
   white-space: nowrap;
   position: sticky;
   top: 0;
   z-index: 2;
-  background: #eaf2ff;
+  background: #f1f5f9;
 }
 
 .vds-groups-table tbody tr {
@@ -354,14 +363,14 @@
 }
 
 [data-vds-theme="dark"] .vds-groups-table thead tr {
-  background: #1a1a1a;
+  background: #111;
   border-bottom-color: rgb(255 255 255 / 18%);
 }
 
 [data-vds-theme="dark"] .vds-groups-table thead th {
-  color: #a1a1aa;
+  color: #e7e7ef;
   letter-spacing: 0.04em;
-  background: #1a1a1a;
+  background: #111;
 }
 
 [data-vds-theme="dark"] .vds-groups-table tbody tr {

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import type { Group } from "../../types/group";
 
@@ -30,6 +30,21 @@ interface GroupFormProps {
   onCancel: () => void;
   isSubmitting: boolean;
   mode: "create" | "edit";
+  serverErrors?: { name?: string; email?: string } | null;
+}
+
+function isValidEmail(value: string): boolean {
+  const email = value.trim();
+  if (/\s/.test(email)) return false;
+  const parts = email.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  return (
+    local.length > 0 &&
+    domain.includes(".") &&
+    !domain.startsWith(".") &&
+    !domain.endsWith(".")
+  );
 }
 
 export function GroupForm({
@@ -38,11 +53,13 @@ export function GroupForm({
   onCancel,
   isSubmitting,
   mode,
+  serverErrors,
 }: GroupFormProps) {
   const {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<GroupFormData>({
     defaultValues: {
@@ -61,6 +78,18 @@ export function GroupForm({
       });
     }
   }, [initialData, reset]);
+
+  const staleServerErrors = useRef(serverErrors);
+
+  useEffect(() => {
+    if (!serverErrors || serverErrors === staleServerErrors.current) return;
+    if (serverErrors.name) {
+      setError("name", { type: "server", message: serverErrors.name });
+    }
+    if (serverErrors.email) {
+      setError("email", { type: "server", message: serverErrors.email });
+    }
+  }, [serverErrors, setError]);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -86,7 +115,11 @@ export function GroupForm({
           type="email"
           className={`form-control ${errors.email ? "is-invalid" : ""}`}
           placeholder="group@example.com"
-          {...register("email", { required: "Email is required" })}
+          {...register("email", {
+            required: "Email is required",
+            validate: (value) =>
+              isValidEmail(value) || "Please enter a valid Email.",
+          })}
         />
         {errors.email && (
           <div className="invalid-feedback">{errors.email.message}</div>

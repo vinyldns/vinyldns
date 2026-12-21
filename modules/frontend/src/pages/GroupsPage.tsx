@@ -127,7 +127,13 @@ export function GroupsPage() {
     isDeleting,
     resetPaging,
     setRoleFilter: setHookRoleFilter,
+    groupFieldErrors,
+    clearGroupFieldErrors,
   } = useGroups(ignoreAccess, activeQuery, initPaging);
+
+  useEffect(() => {
+    if (!showForm && !editGroup) clearGroupFieldErrors();
+  }, [showForm, editGroup, clearGroupFieldErrors]);
 
   useEffect(() => {
     // Keep URL clean (old portal behavior): no tab query params.
@@ -545,6 +551,7 @@ export function GroupsPage() {
         onSubmit={handleCreate}
         onCancel={closeCreateForm}
         isSubmitting={isCreating}
+        serverErrors={groupFieldErrors}
       />
 
       {editGroup && (
@@ -555,6 +562,7 @@ export function GroupsPage() {
           onSubmit={handleUpdate}
           onCancel={closeEditForm}
           isSubmitting={isUpdating}
+          serverErrors={groupFieldErrors}
         />
       )}
 
@@ -1060,6 +1068,7 @@ export function GroupsPage() {
                         isDeleting={isDeleting}
                         isGroupAdmin={isGroupAdmin}
                         currentUserId={profile?.id}
+                        cardsVisible={canViewCards && showCards}
                       />
                     </PaginatedSection>
                   );
@@ -1118,6 +1127,7 @@ export function GroupsPage() {
                         currentUserId={profile?.id}
                         emptyMessage={emptyMsg}
                         emptySubtitle={emptySub}
+                        cardsVisible={canViewCards && showCards}
                       />
                     </PaginatedSection>
                   );
