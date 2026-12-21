@@ -23,6 +23,11 @@ From a shell in the `quickstart/` directory, simply run:
 ./quickstart-vinyldns.sh
 ```
 
+On the first start, Quickstart creates a local-only queue signing key in the
+selected environment file (by default, `.env`) when one is not already
+configured. Keep this generated file for restarts; do not reuse the Quickstart
+key in production.
+
 The `quickstart-vinyldns.sh` script takes a number of optional arguments:
 
 | Flag              | Description                                                                                                            |

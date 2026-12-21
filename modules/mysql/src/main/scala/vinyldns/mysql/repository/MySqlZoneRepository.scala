@@ -152,6 +152,15 @@ class MySqlZoneRepository extends ZoneRepository with ProtobufConversions with M
       case _ => retryWithBackoff(saveTx, zone, INITIAL_RETRY_DELAY, MAX_RETRIES)
     }
 
+  def save(db: DB, zone: Zone): IO[Either[DuplicateZoneError, Zone]] =
+    monitor("repo.ZoneJDBC.save") {
+      IO {
+        db.withinTx { implicit session =>
+          saveInSession(zone)
+        }
+      }
+    }
+
   def getZone(zoneId: String): IO[Option[Zone]] =
     monitor("repo.ZoneJDBC.getZone") {
       IO {
@@ -544,16 +553,28 @@ class MySqlZoneRepository extends ZoneRepository with ProtobufConversions with M
     monitor("repo.ZoneJDBC.save") {
       IO {
         DB.localTx { implicit s =>
-          getZoneByNameInSession(zone.name) match {
-            case Some(foundZone) if zone.id != foundZone.id => DuplicateZoneError(zone.name).asLeft
-            case _ =>
-              deleteZoneAccess(zone)
-              putZone(zone)
-              putZoneAccess(zone)
-              zone.asRight
-          }
+          saveInSession(zone)
         }
       }
+    }
+
+  private def saveInSession(
+      zone: Zone
+  )(implicit session: DBSession): Either[DuplicateZoneError, Zone] =
+    zone.status match {
+      case ZoneStatus.Deleted =>
+        deleteZone(zone)
+        updateZoneAccess(zone)
+        zone.asRight
+      case _ =>
+        getZoneByNameInSession(zone.name) match {
+          case Some(foundZone) if zone.id != foundZone.id => DuplicateZoneError(zone.name).asLeft
+          case _ =>
+            deleteZoneAccess(zone)
+            putZone(zone)
+            putZoneAccess(zone)
+            zone.asRight
+        }
     }
 
   def retryWithBackoff[E, A](

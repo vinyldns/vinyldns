@@ -29,13 +29,17 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import org.scalatestplus.mockito.MockitoSugar
 import scalikejdbc._
+import vinyldns.api.engine.{BatchChangeHandler, RecordSetChangeHandler}
 import vinyldns.core.TestRecordSetData.pendingCreateAAAA
 import vinyldns.core.TestZoneData.zoneChangePending
 import vinyldns.core.domain.backend.{Backend, BackendResolver}
-import vinyldns.core.domain.batch.BatchChangeCommand
+import vinyldns.core.domain.batch._
+import vinyldns.core.domain.record.RecordSetChangeStatus
 import vinyldns.core.domain.zone._
+import vinyldns.core.notifier.{AllNotifiers, Notification, Notifier}
 import vinyldns.core.protobuf.ProtobufConversions
 import vinyldns.core.queue.{CommandExecutionGuard, CommandMessage, MessageCount}
+import vinyldns.mysql.TestMySqlInstance
 import vinyldns.mysql.queue.IsolatedQueueDatabase
 
 import scala.concurrent.ExecutionContext
@@ -59,6 +63,7 @@ class QueueCommandSecurityIntegrationSpec
     CommandHandler.processChangeRequests(
       change => calls.update(change.id :: _).as(change),
       (_, change) => calls.update(change.id :: _).as(change),
+      change => calls.update(change.id :: _).as(change.failed("missing zone")),
       change => calls.update(change.id :: _).as(change),
       change => calls.update(change.id :: _).as(None),
       resolver,
@@ -81,6 +86,121 @@ class QueueCommandSecurityIntegrationSpec
       ).map(typ => zoneChangePending.copy(changeType = typ, id = UUID.randomUUID().toString))
 
   "Queue authentication at the worker boundary" should {
+    "fail a batch when its zone disappears after enqueueing and suppress a redelivery" in {
+      val zones = TestMySqlInstance.zoneRepository
+      val recordChanges = TestMySqlInstance.recordChangeRepository
+      val batches = TestMySqlInstance.batchChangeRepository
+      val zone = pendingCreateAAAA.zone.copy(
+        id = UUID.randomUUID().toString,
+        name = s"${UUID.randomUUID().toString}.missing-zone."
+      )
+      val recordSet = pendingCreateAAAA.recordSet.copy(zoneId = zone.id)
+      val singleChange = SingleAddChange(
+        Some(zone.id),
+        Some(zone.name),
+        Some(recordSet.name),
+        s"${recordSet.name}.${zone.name}",
+        recordSet.typ,
+        recordSet.ttl,
+        recordSet.records.head,
+        SingleChangeStatus.Pending,
+        None,
+        None,
+        None
+      )
+      val batch = BatchChange(
+        pendingCreateAAAA.userId,
+        "missing-zone-test",
+        None,
+        pendingCreateAAAA.created,
+        List(singleChange),
+        approvalStatus = BatchChangeApprovalStatus.AutoApproved
+      )
+      val command = pendingCreateAAAA.copy(
+        id = UUID.randomUUID().toString,
+        zone = zone,
+        recordSet = recordSet,
+        singleBatchChangeIds = List(singleChange.id)
+      )
+      val calls = Ref.of[IO, List[String]](Nil).unsafeRunSync()
+      val resolver = mock[BackendResolver]
+      def missingZoneProcessor = CommandHandler.processChangeRequests(
+        change => IO.pure(change),
+        (_, change) => IO.pure(change),
+        change =>
+          calls.update(change.id :: _).flatMap { _ =>
+            RecordSetChangeHandler.failMissingZone(recordChanges, batches, change)
+          },
+        change => IO.pure(change),
+        _ => IO.pure(None),
+        resolver,
+        zones,
+        new CommandExecutionGuard(executions)
+      )
+
+      try {
+        zones.save(zone).unsafeRunSync() shouldBe Right(zone)
+        batches.save(batch).unsafeRunSync()
+        queue.send(command).unsafeRunSync()
+        zones.save(zone.copy(status = ZoneStatus.Deleted)).unsafeRunSync() shouldBe
+          Right(zone.copy(status = ZoneStatus.Deleted))
+
+        val received = queue.receive(count).unsafeRunSync()
+        received should have size 1
+        val message = received.head
+        val result = Stream
+          .emit(message)
+          .covary[IO]
+          .through(missingZoneProcessor)
+          .compile
+          .toList
+          .unsafeRunSync()
+        result shouldBe List(CommandHandler.DeleteMessage(message))
+
+        val failedChange = recordChanges.getRecordSetChange(zone.id, command.id).unsafeRunSync().get
+        failedChange.status shouldBe RecordSetChangeStatus.Failed
+        failedChange.systemMessage shouldBe Some(s"Zone ${zone.id} not found in repository")
+        val failedBatch = batches.getBatchChange(batch.id).unsafeRunSync().get
+        failedBatch.status shouldBe BatchChangeStatus.Failed
+        failedBatch.changes.head.status shouldBe SingleChangeStatus.Failed
+        failedBatch.changes.head.recordChangeId shouldBe Some(command.id)
+
+        val notifier = mock[Notifier]
+        doReturn(IO.unit).when(notifier).notify(any[Notification[_]])
+        BatchChangeHandler(batches, AllNotifiers(List(notifier)))(BatchChangeCommand(batch.id))
+          .unsafeRunSync() shouldBe Some(failedBatch)
+        verify(notifier).notify(Notification(failedBatch))
+
+        queue.requeue(message).unsafeRunSync()
+        val redelivered = queue.receive(count).unsafeRunSync()
+        redelivered should have size 1
+        Stream
+          .emits(redelivered)
+          .covary[IO]
+          .through(missingZoneProcessor)
+          .through(CommandHandler.messageSink(queue))
+          .compile
+          .drain
+          .unsafeRunSync()
+
+        calls.get.unsafeRunSync() shouldBe List(command.id)
+        batches.getBatchChange(batch.id).unsafeRunSync() shouldBe Some(failedBatch)
+        queue.receive(count).unsafeRunSync() shouldBe empty
+        verifyZeroInteractions(resolver)
+      } finally {
+        NamedDB(poolName).localTx { implicit session =>
+          sql"DELETE FROM message_queue WHERE id = ${command.id}".update().apply()
+        }
+        DB.localTx { implicit session =>
+          sql"DELETE FROM record_change WHERE id = ${command.id}".update().apply()
+          sql"DELETE FROM single_change WHERE batch_change_id = ${batch.id}".update().apply()
+          sql"DELETE FROM batch_change WHERE id = ${batch.id}".update().apply()
+          sql"DELETE FROM zone_access WHERE zone_id = ${zone.id}".update().apply()
+          sql"DELETE FROM zone WHERE id = ${zone.id}".update().apply()
+        }
+      }
+    }
+
     "dispatch every authorized command once and suppress a completed replay after worker restart" in {
       val sent = commands()
       val calls = Ref.of[IO, List[String]](Nil).unsafeRunSync()

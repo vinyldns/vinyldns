@@ -29,6 +29,7 @@ import org.scalatest.wordspec.AnyWordSpec
 import vinyldns.api.VinylDNSTestHelpers
 import vinyldns.api.backend.CommandHandler.{DeleteMessage, RetryMessage}
 import vinyldns.api.backend.dns.DnsBackend
+import vinyldns.api.engine.ZoneSyncHandler
 import vinyldns.core.domain.batch.{BatchChange, BatchChangeCommand, BatchChangeRepository}
 import vinyldns.core.domain.record.{
   RecordChangeRepository,
@@ -75,6 +76,8 @@ class CommandHandlerSpec
   private val mockZoneChangeProcessor = mock[ZoneChange => IO[ZoneChange]]
   private val mockRecordChangeProcessor =
     mock[(Backend, RecordSetChange) => IO[RecordSetChange]]
+  private val mockMissingZoneRecordChangeProcessor =
+    mock[RecordSetChange => IO[RecordSetChange]]
   private val mockZoneSyncProcessor = mock[ZoneChange => IO[ZoneChange]]
   private val mockBatchChangeProcessor = mock[BatchChangeCommand => IO[Option[BatchChange]]]
   private val mockBackendResolver = mock[BackendResolver]
@@ -84,6 +87,7 @@ class CommandHandlerSpec
     CommandHandler.processChangeRequests(
       mockZoneChangeProcessor,
       mockRecordChangeProcessor,
+      mockMissingZoneRecordChangeProcessor,
       mockZoneSyncProcessor,
       mockBatchChangeProcessor,
       mockBackendResolver,
@@ -92,7 +96,16 @@ class CommandHandlerSpec
     )
 
   override protected def beforeEach(): Unit = {
-    Mockito.reset(mq, mockZoneChangeProcessor, mockRecordChangeProcessor, mockZoneSyncProcessor, mockZoneRepo, mockBackendResolver, executionRepo)
+    Mockito.reset(
+      mq,
+      mockZoneChangeProcessor,
+      mockRecordChangeProcessor,
+      mockMissingZoneRecordChangeProcessor,
+      mockZoneSyncProcessor,
+      mockZoneRepo,
+      mockBackendResolver,
+      executionRepo
+    )
     doReturn(IO.pure(CommandExecutionRepository.Acquired)).when(executionRepo)
       .claim(any[CommandIdentity], anyString(), any[FiniteDuration])
     doReturn(IO.unit).when(executionRepo).renew(any[CommandIdentity], anyString(), any[FiniteDuration])
@@ -290,10 +303,14 @@ class CommandHandlerSpec
     "discard a RecordSetChange whose zone id is absent from the repository" in {
       val change = TestCommandMessage(pendingCreateAAAA, "foo")
       doReturn(IO.pure(None)).when(mockZoneRepo).getZone(pendingCreateAAAA.zone.id)
+      doReturn(IO.pure(pendingCreateAAAA.failed("zone missing")))
+        .when(mockMissingZoneRecordChangeProcessor)
+        .apply(pendingCreateAAAA)
 
       val result = Stream.emit(change).covary[IO].through(processor).compile.toList.unsafeRunSync()
 
       result.head shouldBe DeleteMessage(change)
+      verify(mockMissingZoneRecordChangeProcessor).apply(pendingCreateAAAA)
       verifyZeroInteractions(mockRecordChangeProcessor)
       verifyZeroInteractions(mockBackendResolver)
     }
@@ -312,29 +329,94 @@ class CommandHandlerSpec
       verify(mockBackendResolver).resolve(dbZone)
       verify(mockRecordChangeProcessor).apply(any[Backend], any[RecordSetChange])
     }
-    "discard a zone sync whose zone id is absent from the repository" in {
+    "record a zone sync as failed when its zone id is absent from the repository" in {
       val sync = zoneCreate.copy(changeType = ZoneChangeType.Sync)
       val change = TestCommandMessage(sync, "foo")
       doReturn(IO.pure(None)).when(mockZoneRepo).getZone(sync.zone.id)
+      doReturn(IO.pure(sync.copy(status = ZoneChangeStatus.Failed)))
+        .when(mockZoneChangeProcessor)
+        .apply(sync)
 
       val result = Stream.emit(change).covary[IO].through(processor).compile.toList.unsafeRunSync()
 
       result.head shouldBe DeleteMessage(change)
+      verify(mockZoneChangeProcessor).apply(sync)
       verifyZeroInteractions(mockZoneSyncProcessor)
     }
-    "use the DB zone for zone sync, not the message-supplied zone" in {
-      val modifiedZone = zoneCreate.zone.copy(backendId = Some("modified-backend"))
-      val msg = TestCommandMessage(zoneCreate.copy(changeType = ZoneChangeType.Sync, zone = modifiedZone), "foo")
-      val dbZone = zoneCreate.zone
-      val syncWithDbZone = zoneCreate.copy(changeType = ZoneChangeType.Sync, zone = dbZone)
+    Seq(ZoneChangeType.Sync, ZoneChangeType.AutomatedSync).foreach { syncType =>
+      s"use DB settings and preserve the generated state on the first $syncType save" in {
+        val modifiedZone = zoneCreate.zone.copy(backendId = Some("modified-backend"))
+        val updatedAt = java.time.Instant.parse("2026-12-01T10:00:00Z")
+        val syncZone = modifiedZone.copy(status = ZoneStatus.Syncing, updated = Some(updatedAt))
+        val sync = zoneCreate.copy(changeType = syncType, zone = syncZone)
+        val msg = TestCommandMessage(sync, "foo")
+        val dbZone =
+          zoneCreate.zone.copy(backendId = None, status = ZoneStatus.Active, updated = None)
+        val expectedZone = dbZone.copy(status = ZoneStatus.Syncing, updated = Some(updatedAt))
 
-      doReturn(IO.pure(Some(dbZone))).when(mockZoneRepo).getZone(zoneCreate.zone.id)
-      doReturn(IO.pure(syncWithDbZone)).when(mockZoneSyncProcessor).apply(syncWithDbZone)
+        doReturn(IO.pure(Some(dbZone))).when(mockZoneRepo).getZone(zoneCreate.zone.id)
+        // Stop at the first save so the real sync handler does not contact a DNS backend.
+        doReturn(IO.raiseError(new RuntimeException("initial save failed")))
+          .when(mockZoneRepo)
+          .save(any[Zone])
+        val syncHandler = ZoneSyncHandler(
+          mock[RecordSetRepository],
+          mock[RecordChangeRepository],
+          mock[RecordSetCacheRepository],
+          mock[ZoneChangeRepository],
+          mockZoneRepo,
+          mockBackendResolver,
+          100
+        )
+        val syncProcessor = CommandHandler.processChangeRequests(
+          mockZoneChangeProcessor,
+          mockRecordChangeProcessor,
+          mockMissingZoneRecordChangeProcessor,
+          syncHandler,
+          mockBatchChangeProcessor,
+          mockBackendResolver,
+          mockZoneRepo,
+          new CommandExecutionGuard(executionRepo)
+        )
 
-      Stream.emit(msg).covary[IO].through(processor).compile.drain.unsafeRunSync()
+        val result =
+          Stream.emit(msg).covary[IO].through(syncProcessor).compile.toList.unsafeRunSync()
 
-      verify(mockZoneSyncProcessor).apply(syncWithDbZone)
-      verifyZeroInteractions(mockRecordChangeProcessor)
+        result shouldBe List(RetryMessage(msg))
+        verify(mockZoneRepo).save(expectedZone)
+        verifyZeroInteractions(mockRecordChangeProcessor)
+        verifyZeroInteractions(mockBackendResolver)
+      }
+    }
+
+    "retry only the message whose execution guard fails" in {
+      val failedMessage = TestCommandMessage(pendingCreateAAAA, "guard-failure")
+      val nextMessage =
+        TestCommandMessage(pendingCreateAAAA.copy(id = "next-command"), "next-message")
+      doReturn(
+        IO.raiseError[CommandExecutionRepository.Claim](
+          new RuntimeException("database unavailable")
+        )
+      ).doReturn(IO.pure(CommandExecutionRepository.Acquired))
+        .when(executionRepo)
+        .claim(any[CommandIdentity], anyString(), any[FiniteDuration])
+      doReturn(IO.pure(Some(pendingCreateAAAA.zone)))
+        .when(mockZoneRepo)
+        .getZone(pendingCreateAAAA.zone.id)
+      doReturn(mock[Backend]).when(mockBackendResolver).resolve(any[Zone])
+      doReturn(IO.pure(pendingCreateAAAA))
+        .when(mockRecordChangeProcessor)
+        .apply(any[Backend], any[RecordSetChange])
+
+      val result = Stream
+        .emits(List(failedMessage, nextMessage))
+        .covary[IO]
+        .through(processor)
+        .compile
+        .toList
+        .unsafeRunSync()
+
+      result shouldBe List(RetryMessage(failedMessage), DeleteMessage(nextMessage))
     }
     "pass through zone creates without querying the repository" in {
       val change = TestCommandMessage(zoneCreate, "foo")
@@ -385,6 +467,7 @@ class CommandHandlerSpec
           .mainFlow(
             mockZoneChangeProcessor,
             mockRecordChangeProcessor,
+            mockMissingZoneRecordChangeProcessor,
             mockZoneSyncProcessor,
             mockBatchChangeProcessor,
             mq,
@@ -435,6 +518,7 @@ class CommandHandlerSpec
           .mainFlow(
             mockZoneChangeProcessor,
             mockRecordChangeProcessor,
+            mockMissingZoneRecordChangeProcessor,
             mockZoneSyncProcessor,
             mockBatchChangeProcessor,
             mq,

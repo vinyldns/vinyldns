@@ -87,7 +87,7 @@ class ZoneChangeHandlerSpec extends AnyWordSpec with Matchers with MockitoSugar 
     val deleteChange = change.copy(changeType = ZoneChangeType.Delete)
 
     doReturn(IO.pure(Some(deleteChange.zone))).when(mockZoneRepo).getZone(deleteChange.zone.id)
-    doReturn(IO.pure(Right(deleteChange.zone))).when(mockZoneRepo).save(any[Zone])
+    doReturn(IO.pure(Right(deleteChange.zone))).when(mockZoneRepo).save(any[DB], any[Zone])
     doReturn(IO.pure(deleteChange)).when(mockChangeRepo).save(any[ZoneChange])
 
     test(deleteChange).unsafeRunSync()
@@ -100,20 +100,44 @@ class ZoneChangeHandlerSpec extends AnyWordSpec with Matchers with MockitoSugar 
     savedChange.zone.status shouldBe ZoneStatus.Deleted
     verify(mockRecordSetRepo).deleteRecordSetsInZone(db, change.zone.id, change.zone.name)
     verify(mockRecordSetDataRepo).deleteRecordSetDataInZone(db, change.zone.id, change.zone.name)
+    verify(mockZoneRepo).save(db, deleteChange.zone.copy(status = ZoneStatus.Deleted))
   }
 
   "propagate recordset cleanup failures without deleting the zone or reporting success" in new Fixture {
     val deleteChange = change.copy(changeType = ZoneChangeType.Delete)
 
     doReturn(IO.pure(Some(deleteChange.zone))).when(mockZoneRepo).getZone(deleteChange.zone.id)
-    doReturn(IO.pure(Right(deleteChange.zone))).when(mockZoneRepo).save(any[Zone])
+    doReturn(IO.pure(Right(deleteChange.zone))).when(mockZoneRepo).save(any[DB], any[Zone])
     val failure = new RuntimeException("cleanup failed")
     doReturn(IO.raiseError[Unit](failure)).when(mockRecordSetRepo)
       .deleteRecordSetsInZone(db, deleteChange.zone.id, deleteChange.zone.name)
     doReturn(IO.pure(deleteChange)).when(mockChangeRepo).save(any[ZoneChange])
 
     test(deleteChange).attempt.unsafeRunSync() shouldBe Left(failure)
-    verify(mockZoneRepo, never()).save(any[Zone])
+    verify(mockZoneRepo, never()).save(any[DB], any[Zone])
+    verify(mockChangeRepo, never()).save(any[ZoneChange])
+  }
+
+  "propagate a zone-save failure before marking the delete synced" in new Fixture {
+    val deleteChange = change.copy(changeType = ZoneChangeType.Delete)
+    val failure = new RuntimeException("zone delete failed")
+
+    doReturn(IO.pure(Some(deleteChange.zone))).when(mockZoneRepo).getZone(deleteChange.zone.id)
+    doReturn(IO.raiseError[Either[DuplicateZoneError, Zone]](failure))
+      .when(mockZoneRepo)
+      .save(any[DB], any[Zone])
+
+    test(deleteChange).attempt.unsafeRunSync() shouldBe Left(failure)
+    verify(mockRecordSetRepo).deleteRecordSetsInZone(
+      db,
+      deleteChange.zone.id,
+      deleteChange.zone.name
+    )
+    verify(mockRecordSetDataRepo).deleteRecordSetDataInZone(
+      db,
+      deleteChange.zone.id,
+      deleteChange.zone.name
+    )
     verify(mockChangeRepo, never()).save(any[ZoneChange])
   }
 
@@ -135,14 +159,14 @@ class ZoneChangeHandlerSpec extends AnyWordSpec with Matchers with MockitoSugar 
     val deleteChange = change.copy(changeType = ZoneChangeType.Delete, zone = modifiedZone)
 
     doReturn(IO.pure(Some(dbZone))).when(mockZoneRepo).getZone(change.zone.id)
-    doReturn(IO.pure(Right(dbZone))).when(mockZoneRepo).save(any[Zone])
+    doReturn(IO.pure(Right(dbZone))).when(mockZoneRepo).save(any[DB], any[Zone])
     doReturn(IO.pure(deleteChange)).when(mockChangeRepo).save(any[ZoneChange])
 
     test(deleteChange).unsafeRunSync()
 
     // zone save must use the deleted DB zone (not the attacker-supplied name)
     val zoneCaptor = ArgumentCaptor.forClass(classOf[Zone])
-    verify(mockZoneRepo).save(zoneCaptor.capture())
+    verify(mockZoneRepo).save(any[DB], zoneCaptor.capture())
     zoneCaptor.getValue.status shouldBe ZoneStatus.Deleted
     zoneCaptor.getValue.id shouldBe dbZone.id
     zoneCaptor.getValue.name shouldBe dbZone.name

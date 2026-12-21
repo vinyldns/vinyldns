@@ -48,20 +48,23 @@ object ZoneChangeHandler {
           )
         case Some(dbZone) if zoneChange.changeType == ZoneChangeType.Delete =>
           val deletedZone = dbZone.copy(status = ZoneStatus.Deleted)
-          transactions.executeWithinTransaction { db: DB =>
-            for {
-              _ <- recordSetRepository.deleteRecordSetsInZone(db, dbZone.id, dbZone.name)
-              _ <- recordSetCacheRepository.deleteRecordSetDataInZone(db, dbZone.id, dbZone.name)
-            } yield ()
-          }.flatMap { _ =>
-            zoneRepository.save(deletedZone).flatMap {
-              case Left(error) => IO.raiseError(new IllegalStateException(error.message))
-              case Right(_) =>
-                zoneChangeRepository.save(
-                  zoneChange.copy(zone = deletedZone, status = ZoneChangeStatus.Synced)
-                )
+          transactions
+            .executeWithinTransaction { db: DB =>
+              for {
+                _ <- recordSetRepository.deleteRecordSetsInZone(db, dbZone.id, dbZone.name)
+                _ <- recordSetCacheRepository.deleteRecordSetDataInZone(db, dbZone.id, dbZone.name)
+                saveResult <- zoneRepository.save(db, deletedZone)
+                _ <- saveResult match {
+                  case Left(error) => IO.raiseError(new IllegalStateException(error.message))
+                  case Right(_) => IO.unit
+                }
+              } yield ()
             }
-          }
+            .flatMap { _ =>
+              zoneChangeRepository.save(
+                zoneChange.copy(zone = deletedZone, status = ZoneChangeStatus.Synced)
+              )
+            }
         case Some(_) =>
           // The authenticated command carries the updates authorized by ZoneService.
           zoneRepository.save(zoneChange.zone).flatMap {

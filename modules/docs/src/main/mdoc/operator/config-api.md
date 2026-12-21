@@ -126,11 +126,14 @@ completion before acknowledging the queue message. Completed duplicates are ackn
 without repeating the operation; reuse of an ID with different content is rejected. Concurrent
 deliveries are deferred. Retryable failures release the claim, and a crashed worker's lease
 can expire so another worker can recover the command.
+Command-execution repository errors retry only the affected message. A lease-renewal failure
+cancels its in-flight work rather than continuing without confirmed ownership.
 
 Keep this repository and the zone/record data outside the permissions of queue-only writers.
 Queue signing does not protect against an attacker who can also rewrite application data,
-erase replay history, or obtain the signing key. Execution entries have no automatic expiry:
-do not purge them while the corresponding signed commands could still be accepted.
+erase replay history, or obtain the signing key. Execution entries have no automatic expiry.
+MySQL message age is not bounded, so retain completed command IDs indefinitely. Any future
+pruning policy must first define and enforce when old signed commands stop being accepted.
 DNS effects and SQL completion are not one distributed transaction. Recovery of an unfinished
 command retains the existing at-least-once behavior; this does not promise exactly-once DNS
 execution across crashes or loss of a processing lease.

@@ -58,6 +58,7 @@ object CommandHandler {
   def mainFlow(
       zoneChangeHandler: ZoneChange => IO[ZoneChange],
       recordChangeHandler: (Backend, RecordSetChange) => IO[RecordSetChange],
+      missingZoneRecordChangeHandler: RecordSetChange => IO[RecordSetChange],
       zoneSyncHandler: ZoneChange => IO[ZoneChange],
       batchChangeHandler: BatchChangeCommand => IO[Option[BatchChange]],
       mq: MessageQueue,
@@ -80,6 +81,7 @@ object CommandHandler {
       processChangeRequests(
         zoneChangeHandler,
         recordChangeHandler,
+        missingZoneRecordChangeHandler,
         zoneSyncHandler,
         batchChangeHandler,
         backendResolver,
@@ -161,6 +163,7 @@ object CommandHandler {
   def processChangeRequests(
       zoneChangeProcessor: ZoneChange => IO[ZoneChange],
       recordChangeProcessor: (Backend, RecordSetChange) => IO[RecordSetChange],
+      missingZoneRecordChangeProcessor: RecordSetChange => IO[RecordSetChange],
       zoneSyncProcessor: ZoneChange => IO[ZoneChange],
       batchChangeProcessor: BatchChangeCommand => IO[Option[BatchChange]],
       backendResolver: BackendResolver,
@@ -178,10 +181,16 @@ object CommandHandler {
             if sync.changeType == ZoneChangeType.Sync || sync.changeType == ZoneChangeType.AutomatedSync =>
           zoneRepo.getZone(sync.zone.id).flatMap {
             case None =>
-              logger.warn(s"Discarding zone sync ${sync.id}: zone ${sync.zone.id} not found in repository")
-              IO.pure(DeleteMessage(message))
+              logger.warn(
+                s"Recording zone sync ${sync.id} as failed: zone ${sync.zone.id} not found in repository"
+              )
+              outcomeOf(message)(zoneChangeProcessor(sync))
             case Some(trustedZone) =>
-              outcomeOf(message)(zoneSyncProcessor(sync.copy(zone = trustedZone)))
+              val syncZone = trustedZone.copy(
+                status = sync.zone.status,
+                updated = sync.zone.updated
+              )
+              outcomeOf(message)(zoneSyncProcessor(sync.copy(zone = syncZone)))
           }
 
         case zoneChange: ZoneChange =>
@@ -191,8 +200,10 @@ object CommandHandler {
         case rcr: RecordSetChange =>
           zoneRepo.getZone(rcr.zone.id).flatMap {
             case None =>
-              logger.warn(s"Discarding RecordSetChange ${rcr.id}: zone ${rcr.zone.id} not found in repository")
-              IO.pure(DeleteMessage(message))
+              logger.warn(
+                s"Failing RecordSetChange ${rcr.id}: zone ${rcr.zone.id} not found in repository"
+              )
+              outcomeOf(message)(missingZoneRecordChangeProcessor(rcr))
             case Some(trustedZone) =>
               outcomeOf(message)(recordChangeProcessor(backendResolver.resolve(trustedZone), rcr.copy(zone = trustedZone)))
           }
@@ -202,22 +213,36 @@ object CommandHandler {
       }
       message.authenticatedIdentity match {
         case Some(identity) if identity.commandId == message.command.id =>
-          executionGuard.execute(identity)(IO.suspend(dispatch)) {
-            case DeleteMessage(_) => true
-            case RetryMessage(_) => false
-            case DeferMessage(_) => false
-          }.map {
-            case CommandExecutionGuard.Executed(outcome) => outcome
-            case CommandExecutionGuard.InProgress => DeferMessage(message)
-            case CommandExecutionGuard.AlreadyCompleted =>
-              logger.info(s"Discarding completed queue command ${identity.commandId}")
-              DeleteMessage(message)
-            case CommandExecutionGuard.IdentityConflict =>
-              logger.error(s"Discarding queue command ${identity.commandId}: signed command ID reused with different content")
-              DeleteMessage(message)
-          }
+          executionGuard
+            .execute(identity)(IO.suspend(dispatch)) {
+              case DeleteMessage(_) => true
+              case RetryMessage(_) => false
+              case DeferMessage(_) => false
+            }
+            .map {
+              case CommandExecutionGuard.Executed(outcome) => outcome
+              case CommandExecutionGuard.InProgress => DeferMessage(message)
+              case CommandExecutionGuard.AlreadyCompleted =>
+                logger.info(s"Discarding completed queue command ${identity.commandId}")
+                DeleteMessage(message)
+              case CommandExecutionGuard.IdentityConflict =>
+                logger.error(
+                  s"Discarding queue command ${identity.commandId}: signed command ID reused with different content"
+                )
+                DeleteMessage(message)
+            }
+            .handleErrorWith { error =>
+              logger.warn(
+                s"Queue execution guard failed for command ${identity.commandId}; retrying this message",
+                error
+              )
+              IO.pure(RetryMessage(message))
+            }
         case _ =>
-          logger.error(s"Discarding unauthenticated queue message ${message.id.value}")
+          logger.error(
+            s"Discarding unauthenticated queue message ${message.id.value}: " +
+              s"commandType=${message.command.getClass.getSimpleName}, commandId=${message.command.id}"
+          )
           IO.pure(DeleteMessage(message))
       }
     }
@@ -273,6 +298,9 @@ object CommandHandler {
       ZoneChangeHandler(zoneRepo, zoneChangeRepo, recordSetRepo, recordSetCacheRepo)
     val recordChangeHandler =
       RecordSetChangeHandler(recordSetRepo, recordChangeRepo,recordSetCacheRepo, batchChangeRepo )
+    val missingZoneRecordChangeHandler =
+      (change: RecordSetChange) =>
+        RecordSetChangeHandler.failMissingZone(recordChangeRepo, batchChangeRepo, change)
     val zoneSyncHandler =
       ZoneSyncHandler(
         recordSetRepo,
@@ -290,6 +318,7 @@ object CommandHandler {
       .mainFlow(
         zoneChangeHandler,
         recordChangeHandler,
+        missingZoneRecordChangeHandler,
         zoneSyncHandler,
         batchChangeHandler,
         mq,

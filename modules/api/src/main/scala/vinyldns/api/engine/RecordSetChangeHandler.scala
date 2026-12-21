@@ -82,6 +82,27 @@ object RecordSetChangeHandler extends TransactionProvider {
       _ <- saveChangeSet(recordSetRepository, recordChangeRepository,recordSetCacheRepository, batchChangeRepository, recordSetChange, completedState, changeSet)
     } yield completedState.change
 
+  def failMissingZone(
+      recordChangeRepository: RecordChangeRepository,
+      batchChangeRepository: BatchChangeRepository,
+      recordSetChange: RecordSetChange
+  ): IO[RecordSetChange] = {
+    val failedChange =
+      recordSetChange.failed(s"Zone ${recordSetChange.zone.id} not found in repository")
+
+    executeWithinTransaction { db: DB =>
+      for {
+        singleChanges <- if (recordSetChange.singleBatchChangeIds.isEmpty)
+          IO.pure(List.empty[SingleChange])
+        else batchChangeRepository.getSingleChanges(recordSetChange.singleBatchChangeIds)
+        _ <- recordChangeRepository.save(db, ChangeSet(failedChange).complete(failedChange))
+        batchUpdates = updateBatchStatuses(singleChanges, failedChange)
+        _ <- if (batchUpdates.nonEmpty) batchChangeRepository.updateSingleChanges(batchUpdates)
+        else IO.pure(None)
+      } yield failedChange
+    }
+  }
+
   def saveChangeSet(
                      recordSetRepository: RecordSetRepository,
                      recordChangeRepository: RecordChangeRepository,

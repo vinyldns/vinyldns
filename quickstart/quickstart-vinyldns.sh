@@ -160,6 +160,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Queue signing is mandatory for the API. Generate a persistent, local-only key
+# for a fresh Quickstart environment so restarts can still verify queued messages.
+touch "${ENV_FILE}"
+if [[ $CLEAN -ne 1 ]] && { [[ -z "$SERVICE" ]] || [[ " $SERVICE " == *" api "* ]]; }; then
+  if ! grep -q '^QUEUE_SIGNING_AUDIENCE=' "${ENV_FILE}"; then
+    printf '\nQUEUE_SIGNING_AUDIENCE=quickstart\n' >> "${ENV_FILE}"
+  fi
+  if ! grep -q '^QUEUE_SIGNING_KEY_K1=' "${ENV_FILE}"; then
+    QUEUE_SIGNING_KEY_K1="$(openssl rand -hex 32)"
+    printf '\nQUEUE_SIGNING_KEY_K1=%s\n' "${QUEUE_SIGNING_KEY_K1}" >> "${ENV_FILE}"
+    echo "Generated a local queue signing key in ${ENV_FILE}"
+  fi
+fi
+
 # Load environment variables
 export $(echo $(cat "${ENV_FILE}" | sed 's/#.*//g'| xargs))
 

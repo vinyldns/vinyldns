@@ -46,4 +46,5 @@ modules/portal/public/javascripts/
 modules/portal/public/project/
 modules/portal/public/stylesheets/
 **/.env.*
+quickstart/.env
 modules/portal/package-lock.json
