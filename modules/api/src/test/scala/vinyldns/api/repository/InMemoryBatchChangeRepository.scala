@@ -23,6 +23,7 @@ import vinyldns.core.domain.batch._
 import scala.collection.concurrent
 import cats.effect._
 import cats.implicits._
+import scalikejdbc.DB
 import vinyldns.core.domain.batch.BatchChangeApprovalStatus.BatchChangeApprovalStatus
 import vinyldns.core.domain.batch.BatchChangeStatus.BatchChangeStatus
 
@@ -106,6 +107,9 @@ class InMemoryBatchChangeRepository extends BatchChangeRepository {
           storedChange <- batches.values.find(_.changes.contains(sc.id))
         } yield getBatchChange(storedChange.id)).sequence.map(_.flatten)
       }
+
+  def updateSingleChanges(db: DB, singleChanges: List[SingleChange]): IO[Option[BatchChange]] =
+    updateSingleChanges(singleChanges)
 
   def getSingleChanges(singleChangeIds: List[String]): IO[List[SingleChange]] = {
     val changes = singleChangeIds.flatMap(singleChangesMap.get)

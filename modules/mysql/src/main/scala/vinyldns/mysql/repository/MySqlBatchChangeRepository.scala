@@ -155,7 +155,27 @@ class MySqlBatchChangeRepository
       batchChangeFuture.value
     }
 
-  def updateSingleChanges(singleChanges: List[SingleChange]): IO[Option[BatchChange]] = {
+  def updateSingleChanges(singleChanges: List[SingleChange]): IO[Option[BatchChange]] =
+    monitor("repo.BatchChangeJDBC.updateSingleChanges") {
+      IO {
+        DB.localTx { implicit session =>
+          updateSingleChangesInSession(singleChanges)
+        }
+      }
+    }
+
+  def updateSingleChanges(db: DB, singleChanges: List[SingleChange]): IO[Option[BatchChange]] =
+    monitor("repo.BatchChangeJDBC.updateSingleChanges") {
+      IO {
+        db.withinTx { implicit session =>
+          updateSingleChangesInSession(singleChanges)
+        }
+      }
+    }
+
+  private def updateSingleChangesInSession(
+      singleChanges: List[SingleChange]
+  )(implicit session: DBSession): Option[BatchChange] = {
     def convertSingleChangeToParams(singleChange: SingleChange): Seq[(Symbol, AnyRef)] =
       toPB(singleChange) match {
         case Right(data) =>
@@ -173,9 +193,7 @@ class MySqlBatchChangeRepository
         case Left(e) => throw e
       }
 
-    def getBatchFromSingleChangeId(
-                                    singleChangeId: String
-                                  )(implicit s: DBSession): Option[BatchChange] =
+    def getBatchFromSingleChangeId(singleChangeId: String): Option[BatchChange] =
       GET_BATCH_CHANGE_METADATA_FROM_SINGLE_CHANGE
         .bind(singleChangeId)
         .map(extractBatchChange(None))
@@ -207,20 +225,15 @@ class MySqlBatchChangeRepository
       }
     }
 
-    monitor("repo.BatchChangeJDBC.updateSingleChanges") {
-      IO {
-        logger.info(s"Updating single change status: ${singleChanges.map(ch => (ch.id, ch.status))}")
-        DB.localTx { implicit s =>
-          for {
-            headChange <- singleChanges.headOption
-            batchParams = singleChanges.map(convertSingleChangeToParams)
-            _ = UPDATE_SINGLE_CHANGE.batchByName(batchParams: _*).apply()
-            batchChange <- getBatchFromSingleChangeId(headChange.id)
-            batchStatus = BatchChangeStatus.calculateBatchStatus(batchChange.approvalStatus, pendingCount > 0, failCount > 0, completeCount > 0, batchChange.scheduledTime.isDefined)
-            _ = UPDATE_BATCH_CHANGE.bindByName('batchStatus -> batchStatus.toString, 'id -> batchChange.id).update().apply()
-          } yield batchChange
-        }}
-    }
+    logger.info(s"Updating single change status: ${singleChanges.map(ch => (ch.id, ch.status))}")
+    for {
+      headChange <- singleChanges.headOption
+      batchParams = singleChanges.map(convertSingleChangeToParams)
+      _ = UPDATE_SINGLE_CHANGE.batchByName(batchParams: _*).apply()
+      batchChange <- getBatchFromSingleChangeId(headChange.id)
+      batchStatus = BatchChangeStatus.calculateBatchStatus(batchChange.approvalStatus, pendingCount > 0, failCount > 0, completeCount > 0, batchChange.scheduledTime.isDefined)
+      _ = UPDATE_BATCH_CHANGE.bindByName('batchStatus -> batchStatus.toString, 'id -> batchChange.id).update().apply()
+    } yield batchChange
   }
 
   def getSingleChanges(singleChangeIds: List[String]): IO[List[SingleChange]] =

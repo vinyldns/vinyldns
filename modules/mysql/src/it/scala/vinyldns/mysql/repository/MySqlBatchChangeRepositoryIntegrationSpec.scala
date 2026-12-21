@@ -25,12 +25,13 @@ import org.scalatest._
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 import scalikejdbc.DB
-import vinyldns.core.domain.record.{AAAAData, AData, RecordData, RecordType}
+import vinyldns.core.domain.record.{AAAAData, AData, ChangeSet, RecordData, RecordType}
 import vinyldns.core.domain.batch._
+import vinyldns.core.TestRecordSetData.completeCreateAAAA
 import vinyldns.core.TestZoneData.okZone
 import vinyldns.core.TestMembershipData.okAuth
 import vinyldns.core.domain.{SingleChangeError, ZoneDiscoveryError}
-import vinyldns.mysql.TestMySqlInstance
+import vinyldns.mysql.{TestMySqlInstance, TransactionProvider}
 
 class MySqlBatchChangeRepositoryIntegrationSpec
     extends AnyWordSpec
@@ -38,7 +39,8 @@ class MySqlBatchChangeRepositoryIntegrationSpec
     with BeforeAndAfterEach
     with Matchers
     with Inspectors
-    with OptionValues {
+    with OptionValues
+    with TransactionProvider {
 
   private var repo: BatchChangeRepository = _
 
@@ -422,6 +424,70 @@ class MySqlBatchChangeRepositoryIntegrationSpec
         } yield retrieved
 
       f.unsafeRunSync() shouldBe completed
+    }
+
+    "publish batch completion only when the record transaction commits" in {
+      val recordRepo = TestMySqlInstance.recordSetRepository
+      val recordChange = completeCreateAAAA.copy(
+        recordSet = completeCreateAAAA.recordSet.copy(
+          id = UUID.randomUUID().toString,
+          name = UUID.randomUUID().toString
+        )
+      )
+      val singleChange = generateSingleAddChange(AAAA, recordChange.recordSet.records.head)
+      val batchChange = randomBatchChange(List(singleChange))
+      val completed = List(singleChange.complete(recordChange.id, recordChange.recordSet.id))
+      repo.save(batchChange).unsafeRunSync()
+
+      try {
+        executeWithinTransaction { db =>
+          for {
+            _ <- recordRepo.apply(db, ChangeSet(recordChange))
+            _ <- repo.updateSingleChanges(db, completed)
+            visibleBatch <- repo.getBatchChange(batchChange.id)
+            visibleRecord <- recordRepo.getRecordSet(recordChange.recordSet.id)
+            _ <- IO {
+              (visibleBatch.value.status, visibleRecord) shouldBe
+                (BatchChangeStatus.PendingProcessing, None)
+            }
+          } yield ()
+        }.unsafeRunSync()
+
+        repo.getBatchChange(batchChange.id).unsafeRunSync().value.changes shouldBe completed
+        recordRepo.getRecordSet(recordChange.recordSet.id).unsafeRunSync().value.id shouldBe
+          recordChange.recordSet.id
+      } finally {
+        DB.localTx { s =>
+          s.executeUpdate("DELETE FROM recordset WHERE id = ?", recordChange.recordSet.id)
+        }
+      }
+    }
+
+    "roll back batch completion with the record transaction" in {
+      val recordRepo = TestMySqlInstance.recordSetRepository
+      val recordChange = completeCreateAAAA.copy(
+        recordSet = completeCreateAAAA.recordSet.copy(
+          id = UUID.randomUUID().toString,
+          name = UUID.randomUUID().toString
+        )
+      )
+      val singleChange = generateSingleAddChange(AAAA, recordChange.recordSet.records.head)
+      val batchChange = randomBatchChange(List(singleChange))
+      val completed = List(singleChange.complete(recordChange.id, recordChange.recordSet.id))
+      val failure = new IllegalStateException("force record transaction rollback")
+      repo.save(batchChange).unsafeRunSync()
+
+      val result = executeWithinTransaction { db =>
+        for {
+          _ <- recordRepo.apply(db, ChangeSet(recordChange))
+          _ <- repo.updateSingleChanges(db, completed)
+          _ <- IO.raiseError[Unit](failure)
+        } yield ()
+      }.attempt.unsafeRunSync()
+
+      result shouldBe Left(failure)
+      areSame(repo.getBatchChange(batchChange.id).unsafeRunSync(), Some(batchChange))
+      recordRepo.getRecordSet(recordChange.recordSet.id).unsafeRunSync() shouldBe None
     }
 
     "not fail on empty update single changes" in {

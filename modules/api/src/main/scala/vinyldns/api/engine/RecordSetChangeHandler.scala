@@ -118,7 +118,7 @@ object RecordSetChangeHandler extends TransactionProvider {
        _ <-  recordSetRepository.apply(db, updatedChangeSet)
        _ <-  recordChangeRepository.save(db, updatedChangeSet)
        _ <-  recordSetCacheRepository.save(db, updatedChangeSet)
-       _ <- batchChangeRepository.updateSingleChanges(singleChangeStatusUpdates)
+       _ <- batchChangeRepository.updateSingleChanges(db, singleChangeStatusUpdates)
       } yield ()
     }
 

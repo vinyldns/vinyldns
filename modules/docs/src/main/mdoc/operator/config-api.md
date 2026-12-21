@@ -273,6 +273,27 @@ vinyldns {
 }
 ```
 
+### Upgrading JavaCrypto
+
+`JavaCrypto` requires a 256-bit secret (64 hexadecimal characters). Existing 128- or 192-bit keys now
+prevent startup. Deployments using `NoOpCrypto` are unaffected.
+
+Before upgrading a deployment that uses a shorter key:
+
+1. Pause writes and back up the encrypted data and crypto configuration.
+2. Keep the original key and a reader that supports it available. Using a controlled migration process,
+   decrypt stored user secrets and zone connection / transfer TSIG keys with the original key, then
+   re-encrypt the plaintext with a new 256-bit key. Passing existing `ENC:` values to `encrypt()` does
+   not re-encrypt them. No migration tool is included.
+3. Verify the migrated values with the new key before switching `CRYPTO_SECRET` on all API and portal
+   instances together. Retain the backup and original key for recovery. Changing `CRYPTO_SECRET`
+   alone leaves existing encrypted values unreadable.
+
+CBC decryption now removes only trailing NUL padding from the old encoding. Earlier releases also
+trimmed leading and trailing whitespace; spaces, tabs and newlines are now preserved, including in
+existing stored values. Review consumers that relied on that trimming and explicitly normalize any
+affected secrets during migration rather than relying on decryption to change their contents.
+
 ## Zone Connections
 
 VinylDNS has three ways of indicating zone connections:

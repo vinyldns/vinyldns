@@ -17,6 +17,7 @@
 package vinyldns.core.domain.batch
 
 import cats.effect.IO
+import scalikejdbc.DB
 import vinyldns.core.domain.batch.BatchChangeApprovalStatus.BatchChangeApprovalStatus
 import vinyldns.core.domain.batch.BatchChangeStatus.BatchChangeStatus
 import vinyldns.core.repository.Repository
@@ -41,6 +42,9 @@ trait BatchChangeRepository extends Repository {
 
   // updateSingleChanges updates status, recordSetId, recordChangeId and systemMessage (in data).
   def updateSingleChanges(singleChanges: List[SingleChange]): IO[Option[BatchChange]]
+
+  // Keep completion in the caller's transaction so it is not visible before the records commit.
+  def updateSingleChanges(db: DB, singleChanges: List[SingleChange]): IO[Option[BatchChange]]
 
   def getSingleChanges(singleChangeIds: List[String]): IO[List[SingleChange]]
 
