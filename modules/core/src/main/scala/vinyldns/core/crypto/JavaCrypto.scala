@@ -37,10 +37,11 @@ import scodec.bits.ByteVector
 class JavaCrypto(cryptoConfig: Config) extends CryptoAlgebra {
 
   private val zeroByte = 0.toByte
-  private val zeroChar = 0.toChar
-
-  // Assumes that secret is stored as 64-char hex string (32 bytes)
   private val secret = DatatypeConverter.parseHexBinary(cryptoConfig.getString("secret"))
+  require(
+    secret.length == 32,
+    s"JavaCrypto requires a 256-bit key (64 hex chars); got ${secret.length * 8}-bit key"
+  )
 
   private val encryptedPrefix = JavaCrypto.EncryptedPrefix
   private val gcmPrefix = JavaCrypto.GcmPrefix
@@ -147,11 +148,12 @@ class JavaCrypto(cryptoConfig: Config) extends CryptoAlgebra {
         } finally nullByteArray(iv)
 
       try {
-        // Preserves the historical behavior for values written by earlier releases
-        new String(plainTextBytes, StandardCharsets.UTF_8).trim
+        // Earlier CBC values may contain NUL padding from the old ByteBuffer encoding.
+        new String(plainTextBytes, StandardCharsets.UTF_8).reverse
+          .dropWhile(_ == 0.toChar)
+          .reverse
       } finally nullByteArray(plainTextBytes)
     } finally {
-      nullCharArray(payload.toCharArray)
       nullByteArray(inBytes)
     }
   }
@@ -166,9 +168,6 @@ class JavaCrypto(cryptoConfig: Config) extends CryptoAlgebra {
   private def invalidCiphertext: GeneralSecurityException =
     new GeneralSecurityException(JavaCrypto.InvalidCiphertextMessage)
 
-  // Helpers to clean up sensitive data in memory
-  private def nullCharArray(arr: Array[Char]): Unit =
-    for (i <- arr.indices) arr(i) = zeroChar
   private def nullByteArray(arr: Array[Byte]): Unit =
     for (i <- arr.indices) arr(i) = zeroByte
 }

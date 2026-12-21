@@ -80,7 +80,7 @@ class ZoneRoute(
   }
 
   val zoneRoute: Route = path("zones") {
-    (post & monitor("Endpoint.createZone")) {
+    (post & monitor("Endpoint.connectZone")) {
       authenticateAndExecuteWithEntity[ZoneCommandResult, ConnectZoneInput](
         (authPrincipal, connectZoneInput) =>
           encrypt(connectZoneInput).toResult.flatMap(zoneService.connectToZone(_, authPrincipal))

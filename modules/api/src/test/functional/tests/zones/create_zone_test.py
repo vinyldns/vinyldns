@@ -534,7 +534,7 @@ def retrieve_dns_records(shared_zone_test_context) -> List[Dict]:
 @pytest.mark.parametrize("connection_field", ["connection", "transferConnection"])
 def test_create_zone_with_injected_ciphertext_key_is_rejected(shared_zone_test_context, connection_field):
     """
-    Invalid connection keys must return 400 without persisting a zone, regardless of the crypto provider.
+    JavaCrypto must reject invalid connection keys without persisting a zone.
     """
     client = shared_zone_test_context.ok_vinyldns_client
     zone_name = f"one-time{shared_zone_test_context.partition_id}"
@@ -554,7 +554,8 @@ def test_create_zone_with_injected_ciphertext_key_is_rejected(shared_zone_test_c
     invalid_zone = dict(zone, connection=connection)
     invalid_zone[connection_field] = dict(connection, key="ENC:////////////////////////")
 
-    client.create_zone(invalid_zone, status=400)
+    result = client.create_zone(invalid_zone, status=400)
+    assert_that(result, is_("Invalid zone connection key"))
     client.get_zone_by_name(zone_name, status=404)
 
     result_zone = None

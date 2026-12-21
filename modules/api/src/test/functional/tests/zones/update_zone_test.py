@@ -1098,8 +1098,7 @@ def test_update_connection_info_invalid_backendid(shared_zone_test_context):
 ])
 def test_update_zone_with_injected_ciphertext_key_is_rejected(shared_zone_test_context, injected_key, connection_field):
     """
-    Invalid connection keys must return 400, preserve the stored zone and leave it usable,
-    regardless of the crypto provider.
+    JavaCrypto must reject invalid connection keys, preserve the stored zone and leave it usable.
     """
     client = shared_zone_test_context.ok_vinyldns_client
     result_zone = None
@@ -1122,7 +1121,8 @@ def test_update_zone_with_injected_ciphertext_key_is_rejected(shared_zone_test_c
             "key": injected_key,
             "primaryServer": VinylDNSTestContext.name_server_ip
         }
-        client.update_zone(tampered, status=400)
+        result = client.update_zone(tampered, status=400)
+        assert_that(result, is_("Invalid zone connection key"))
 
         stored = client.get_zone(result_zone["id"])["zone"]
         assert_that(stored, is_(original))
