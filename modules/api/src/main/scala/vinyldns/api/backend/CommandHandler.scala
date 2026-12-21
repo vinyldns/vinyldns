@@ -35,7 +35,7 @@ import vinyldns.core.domain.record.{
   RecordSetRepository
 }
 import vinyldns.core.domain.zone._
-import vinyldns.core.queue.{CommandMessage, MessageCount, MessageQueue}
+import vinyldns.core.queue.{CommandExecutionGuard, CommandExecutionRepository, CommandMessage, MessageCount, MessageQueue}
 
 import scala.concurrent.duration._
 import vinyldns.core.notifier.AllNotifiers
@@ -53,10 +53,12 @@ object CommandHandler {
   }
   final case class DeleteMessage(message: CommandMessage) extends MessageOutcome
   final case class RetryMessage(message: CommandMessage) extends MessageOutcome
+  final case class DeferMessage(message: CommandMessage) extends MessageOutcome
 
   def mainFlow(
       zoneChangeHandler: ZoneChange => IO[ZoneChange],
       recordChangeHandler: (Backend, RecordSetChange) => IO[RecordSetChange],
+      missingZoneRecordChangeHandler: RecordSetChange => IO[RecordSetChange],
       zoneSyncHandler: ZoneChange => IO[ZoneChange],
       batchChangeHandler: BatchChangeCommand => IO[Option[BatchChange]],
       mq: MessageQueue,
@@ -64,6 +66,8 @@ object CommandHandler {
       pollingInterval: FiniteDuration,
       pauseSignal: SignallingRef[IO, Boolean],
       backendResolver: BackendResolver,
+      zoneRepo: ZoneRepository,
+      executionRepository: CommandExecutionRepository,
       maxOpen: Int = 4
   )(implicit timer: Timer[IO]): Stream[IO, Unit] = {
 
@@ -77,9 +81,12 @@ object CommandHandler {
       processChangeRequests(
         zoneChangeHandler,
         recordChangeHandler,
+        missingZoneRecordChangeHandler,
         zoneSyncHandler,
         batchChangeHandler,
-        backendResolver
+        backendResolver,
+        zoneRepo,
+        new CommandExecutionGuard(executionRepository)
       )
 
     // Delete messages from message queue when complete
@@ -156,24 +163,87 @@ object CommandHandler {
   def processChangeRequests(
       zoneChangeProcessor: ZoneChange => IO[ZoneChange],
       recordChangeProcessor: (Backend, RecordSetChange) => IO[RecordSetChange],
+      missingZoneRecordChangeProcessor: RecordSetChange => IO[RecordSetChange],
       zoneSyncProcessor: ZoneChange => IO[ZoneChange],
       batchChangeProcessor: BatchChangeCommand => IO[Option[BatchChange]],
-      backendResolver: BackendResolver
+      backendResolver: BackendResolver,
+      zoneRepo: ZoneRepository,
+      executionGuard: CommandExecutionGuard
   ): Pipe[IO, CommandMessage, MessageOutcome] =
     _.evalMap[IO, MessageOutcome] { message =>
-      message.command match {
-        case sync: ZoneChange
-            if sync.changeType == ZoneChangeType.Sync || sync.changeType == ZoneChangeType.AutomatedSync || sync.changeType == ZoneChangeType.Create =>
+      def dispatch: IO[MessageOutcome] = message.command match {
+        // Zone creation bypasses repository validation as zone does not exist in DB
+        case sync: ZoneChange if sync.changeType == ZoneChangeType.Create =>
           outcomeOf(message)(zoneSyncProcessor(sync))
+
+        // Validate zone existence before processing sync/auto-sync operations
+        case sync: ZoneChange
+            if sync.changeType == ZoneChangeType.Sync || sync.changeType == ZoneChangeType.AutomatedSync =>
+          zoneRepo.getZone(sync.zone.id).flatMap {
+            case None =>
+              logger.warn(
+                s"Recording zone sync ${sync.id} as failed: zone ${sync.zone.id} not found in repository"
+              )
+              outcomeOf(message)(zoneChangeProcessor(sync))
+            case Some(trustedZone) =>
+              val syncZone = trustedZone.copy(
+                status = sync.zone.status,
+                updated = sync.zone.updated
+              )
+              outcomeOf(message)(zoneSyncProcessor(sync.copy(zone = syncZone)))
+          }
 
         case zoneChange: ZoneChange =>
           outcomeOf(message)(zoneChangeProcessor(zoneChange))
 
+        // Validate zone existence and use authoritative zone configuration for record operations
         case rcr: RecordSetChange =>
-          outcomeOf(message)(recordChangeProcessor(backendResolver.resolve(rcr.zone), rcr))
+          zoneRepo.getZone(rcr.zone.id).flatMap {
+            case None =>
+              logger.warn(
+                s"Failing RecordSetChange ${rcr.id}: zone ${rcr.zone.id} not found in repository"
+              )
+              outcomeOf(message)(missingZoneRecordChangeProcessor(rcr))
+            case Some(trustedZone) =>
+              outcomeOf(message)(recordChangeProcessor(backendResolver.resolve(trustedZone), rcr.copy(zone = trustedZone)))
+          }
 
         case bcc: BatchChangeCommand =>
           outcomeOf(message)(batchChangeProcessor(bcc))
+      }
+      message.authenticatedIdentity match {
+        case Some(identity) if identity.commandId == message.command.id =>
+          executionGuard
+            .execute(identity)(IO.suspend(dispatch)) {
+              case DeleteMessage(_) => true
+              case RetryMessage(_) => false
+              case DeferMessage(_) => false
+            }
+            .map {
+              case CommandExecutionGuard.Executed(outcome) => outcome
+              case CommandExecutionGuard.InProgress => DeferMessage(message)
+              case CommandExecutionGuard.AlreadyCompleted =>
+                logger.info(s"Discarding completed queue command ${identity.commandId}")
+                DeleteMessage(message)
+              case CommandExecutionGuard.IdentityConflict =>
+                logger.error(
+                  s"Discarding queue command ${identity.commandId}: signed command ID reused with different content"
+                )
+                DeleteMessage(message)
+            }
+            .handleErrorWith { error =>
+              logger.warn(
+                s"Queue execution guard failed for command ${identity.commandId}; retrying this message",
+                error
+              )
+              IO.pure(RetryMessage(message))
+            }
+        case _ =>
+          logger.error(
+            s"Discarding unauthenticated queue message ${message.id.value}: " +
+              s"commandType=${message.command.getClass.getSimpleName}, commandId=${message.command.id}"
+          )
+          IO.pure(DeleteMessage(message))
       }
     }
 
@@ -203,6 +273,8 @@ object CommandHandler {
         // Nothing to do here, the message will be retried after visibility timeout
         logger.error(s"Message failed, retrying; $msg")
         mq.requeue(msg)
+      case DeferMessage(msg) =>
+        mq.changeMessageTimeout(msg, 1.minute)
     }.as(())
 
   def run(
@@ -218,13 +290,17 @@ object CommandHandler {
            batchChangeRepo: BatchChangeRepository,
            notifiers: AllNotifiers,
            backendResolver: BackendResolver,
-           maxZoneSize: Int
+           maxZoneSize: Int,
+           executionRepository: CommandExecutionRepository
   )(implicit timer: Timer[IO]): IO[Unit] = {
     // Handlers for each type of change request
     val zoneChangeHandler =
       ZoneChangeHandler(zoneRepo, zoneChangeRepo, recordSetRepo, recordSetCacheRepo)
     val recordChangeHandler =
       RecordSetChangeHandler(recordSetRepo, recordChangeRepo,recordSetCacheRepo, batchChangeRepo )
+    val missingZoneRecordChangeHandler =
+      (change: RecordSetChange) =>
+        RecordSetChangeHandler.failMissingZone(recordChangeRepo, batchChangeRepo, change)
     val zoneSyncHandler =
       ZoneSyncHandler(
         recordSetRepo,
@@ -242,13 +318,16 @@ object CommandHandler {
       .mainFlow(
         zoneChangeHandler,
         recordChangeHandler,
+        missingZoneRecordChangeHandler,
         zoneSyncHandler,
         batchChangeHandler,
         mq,
         msgsPerPoll,
         pollingInterval,
         processingSignal,
-        backendResolver
+        backendResolver,
+        zoneRepo,
+        executionRepository
       )
       .compile
       .drain

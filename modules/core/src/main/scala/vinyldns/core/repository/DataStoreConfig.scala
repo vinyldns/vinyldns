@@ -38,7 +38,8 @@ final case class RepositoriesConfig(
     batchChange: Option[Config],
     userChange: Option[Config],
     task: Option[Config],
-    generateZone: Option[Config]
+    generateZone: Option[Config],
+    commandExecution: Option[Config] = None
 ) {
 
   lazy val configMap: Map[RepositoryName, Config] = List(
@@ -54,7 +55,8 @@ final case class RepositoriesConfig(
     batchChange.map(RepositoryName.batchChange -> _),
     userChange.map(RepositoryName.userChange -> _),
     task.map(RepositoryName.task -> _),
-    generateZone.map(RepositoryName.generateZone -> _)
+    generateZone.map(RepositoryName.generateZone -> _),
+    commandExecution.map(RepositoryName.commandExecution -> _)
   ).flatten.toMap
 
   def hasKey(name: RepositoryName): Boolean = configMap.contains(name)

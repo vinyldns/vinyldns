@@ -78,7 +78,8 @@ class MySqlDataStoreProvider extends DataStoreProvider {
       groupChangeRepository = groupChanges,
       userChangeRepository = userChanges,
       taskRepository = task,
-      generateZoneRepository = generateZones
+      generateZoneRepository = generateZones,
+      commandExecutionRepository = Some(new MySqlCommandExecutionRepository())
     )
   }
 

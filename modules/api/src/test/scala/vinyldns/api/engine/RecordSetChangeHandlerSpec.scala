@@ -121,6 +121,32 @@ class RecordSetChangeHandlerSpec
       .getRecordSets(anyString, anyString, any(classOf[RecordType]))
 
   }
+
+  "failMissingZone" should {
+    "persist the failure and fail linked batch changes before acknowledging the command" in {
+      val failed = rsChange.failed(s"Zone ${rsChange.zone.id} not found in repository")
+      doReturn(IO.pure(ChangeSet(failed).complete(failed)))
+        .when(mockChangeRepo)
+        .save(any[DB], any[ChangeSet])
+
+      val result =
+        RecordSetChangeHandler.failMissingZone(mockChangeRepo, batchRepo, rsChange).unsafeRunSync()
+
+      result.status shouldBe RecordSetChangeStatus.Failed
+      result.systemMessage shouldBe Some(s"Zone ${rsChange.zone.id} not found in repository")
+      val savedChangeSet = ArgumentCaptor.forClass(classOf[ChangeSet])
+      verify(mockChangeRepo).save(any[DB], savedChangeSet.capture())
+      savedChangeSet.getValue.status shouldBe ChangeSetStatus.Complete
+
+      val savedBatch = batchRepo.getBatchChange(batchChange.id).unsafeRunSync().get
+      val linkedChanges =
+        savedBatch.changes.filter(ch => rsChange.singleBatchChangeIds.contains(ch.id))
+      linkedChanges should have size rsChange.singleBatchChangeIds.size
+      all(linkedChanges.map(_.status)) shouldBe SingleChangeStatus.Failed
+      all(linkedChanges.map(_.recordChangeId)) shouldBe Some(rsChange.id)
+    }
+  }
+
   // Add connection to run tests
   ConnectionPool.add('default, "jdbc:h2:mem:vinyldns;MODE=MYSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;IGNORECASE=TRUE;INIT=RUNSCRIPT FROM 'classpath:test/ddl.sql'","sa","")
   "Handling Pending Changes" should {

@@ -84,6 +84,8 @@ trait EmptyZoneRepo extends ZoneRepository {
 
   def save(zone: Zone): IO[Either[DuplicateZoneError, Zone]] = IO.pure(Right(zone))
 
+  def save(db: DB, zone: Zone): IO[Either[DuplicateZoneError, Zone]] = IO.pure(Right(zone))
+
   def getZone(zoneId: String): IO[Option[Zone]] = IO.pure(None)
 
   def getZoneByName(zoneName: String): IO[Option[Zone]] = IO.pure(None)

@@ -55,7 +55,8 @@ class VinylDNSConfigSpec extends AnyWordSpec with Matchers with BeforeAndAfterAl
         generateZone,
         zoneChange,
         recordChange,
-        recordSetCache
+        recordSetCache,
+        commandExecution
       )
     }
 

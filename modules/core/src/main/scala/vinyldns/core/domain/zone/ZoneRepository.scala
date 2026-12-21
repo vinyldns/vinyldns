@@ -17,6 +17,7 @@
 package vinyldns.core.domain.zone
 
 import cats.effect._
+import scalikejdbc.DB
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.zone.ZoneRepository.DuplicateZoneError
 import vinyldns.core.repository.Repository
@@ -24,6 +25,8 @@ import vinyldns.core.repository.Repository
 trait ZoneRepository extends Repository {
 
   def save(zone: Zone): IO[Either[DuplicateZoneError, Zone]]
+
+  def save(db: DB, zone: Zone): IO[Either[DuplicateZoneError, Zone]]
 
   def getZone(zoneId: String): IO[Option[Zone]]
 
