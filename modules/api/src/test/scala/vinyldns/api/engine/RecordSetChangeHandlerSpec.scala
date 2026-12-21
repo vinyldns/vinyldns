@@ -125,6 +125,11 @@ class RecordSetChangeHandlerSpec
   ConnectionPool.add('default, "jdbc:h2:mem:vinyldns;MODE=MYSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;IGNORECASE=TRUE;INIT=RUNSCRIPT FROM 'classpath:test/ddl.sql'","sa","")
   "Handling Pending Changes" should {
     "complete the change successfully if already applied" in {
+      val batchRepoSpy = spy(batchRepo)
+      val dbCaptor = ArgumentCaptor.forClass(classOf[DB])
+      val handler =
+        RecordSetChangeHandler(mockRsRepo, mockChangeRepo, mockRecordSetDataRepo, batchRepoSpy)
+
       doReturn(IO.pure(List(rs)))
         .when(mockBackend)
         .resolve(rs.name, rsChange.zone.name, rs.typ)
@@ -134,10 +139,10 @@ class RecordSetChangeHandlerSpec
 
       doReturn(IO.pure(List(rs))).when(mockRsRepo).getRecordSetsByName(cs.zoneId, rs.name)
 
-      val test = underTest.apply(mockBackend, rsChange)
+      val test = handler(mockBackend, rsChange)
       test.unsafeRunSync()
 
-      verify(mockRsRepo).apply(any[DB], rsRepoCaptor.capture())
+      verify(mockRsRepo).apply(dbCaptor.capture(), rsRepoCaptor.capture())
       verify(mockChangeRepo).save(any[DB], changeRepoCaptor.capture())
 
       val appliedCs = rsRepoCaptor.getValue
@@ -160,6 +165,7 @@ class RecordSetChangeHandlerSpec
       }
       val scExpected = notUpdatedChange :: updatedSingleChanges
       batchChangeUpdates.get.changes shouldBe scExpected
+      verify(batchRepoSpy).updateSingleChanges(dbCaptor.getValue, updatedSingleChanges)
     }
 
     "apply the change if not yet applied" in {
