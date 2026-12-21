@@ -27,6 +27,7 @@ export interface CreateGroupModalProps {
   }) => void;
   onCancel: () => void;
   isSubmitting: boolean;
+  serverErrors?: { name?: string; email?: string } | null;
 }
 
 export function CreateGroupModal({
@@ -35,6 +36,7 @@ export function CreateGroupModal({
   onSubmit,
   onCancel,
   isSubmitting,
+  serverErrors,
 }: CreateGroupModalProps) {
   if (!isOpen) return null;
 
@@ -83,6 +85,7 @@ export function CreateGroupModal({
                 onCancel={onCancel}
                 isSubmitting={isSubmitting}
                 mode="create"
+                serverErrors={serverErrors}
               />
             </div>
           </div>
