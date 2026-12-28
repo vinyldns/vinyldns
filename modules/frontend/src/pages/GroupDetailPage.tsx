@@ -71,6 +71,7 @@ export function GroupDetailPage() {
   const [newMemberIsAdmin, setNewMemberIsAdmin] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
+  const [copiedChangeId, setCopiedChangeId] = useState<string | null>(null);
   const [groupModal, setGroupModal] = useState<{
     title: string;
     group: Group;
@@ -242,9 +243,10 @@ export function GroupDetailPage() {
 
   const currentUserMember = memberListData?.find((m) => m.id === profile?.id);
   const isGroupAdmin =
-    currentUserMember?.isAdmin ??
-    ((group?.admins.some((a) => a.id === profile?.id) ?? false) ||
-      (profile?.isSuper ?? false));
+    (profile?.isSuper ?? false) ||
+    (currentUserMember?.isAdmin ??
+      group?.admins.some((a) => a.id === profile?.id) ??
+      false);
   const isMember = group?.members.some((m) => m.id === profile?.id) ?? false;
   const showChangeHistory =
     isGroupAdmin || isMember || (profile?.isSupport ?? false);
@@ -311,6 +313,16 @@ export function GroupDetailPage() {
     }
   };
 
+  const copyChangeId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedChangeId(id);
+      setTimeout(() => setCopiedChangeId(null), 1800);
+    } catch {
+      addAlert("danger", "Failed to copy");
+    }
+  };
+
   const filteredChanges = (() => {
     if (!changesData?.changes || chTimeRange === "all")
       return changesData?.changes ?? [];
@@ -344,8 +356,16 @@ export function GroupDetailPage() {
     if (!value) return { date: "—", time: "" };
     const d = new Date(value);
     return {
-      date: d.toLocaleDateString("en-GB"),
-      time: d.toLocaleTimeString("en-GB", { hour12: false }),
+      date: d.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      time: d.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }),
     };
   };
 
@@ -721,7 +741,30 @@ export function GroupDetailPage() {
                               </div>
                             </td>
                             <td className="vds-table-muted vds-table-mono">
-                              {change.id}
+                              <div className="vds-change-id">
+                                <span>{change.id}</span>
+                                <button
+                                  type="button"
+                                  className="vds-copy-id-btn"
+                                  title={
+                                    copiedChangeId === change.id
+                                      ? "Copied!"
+                                      : "Copy change ID"
+                                  }
+                                  aria-label="Copy change ID"
+                                  onClick={() => void copyChangeId(change.id)}
+                                >
+                                  <i
+                                    className={`bi ${copiedChangeId === change.id ? "bi-check-lg" : "bi-clipboard"}`}
+                                    style={{
+                                      color:
+                                        copiedChangeId === change.id
+                                          ? "#22c55e"
+                                          : undefined,
+                                    }}
+                                  />
+                                </button>
+                              </div>
                             </td>
                             <td>
                               <span
