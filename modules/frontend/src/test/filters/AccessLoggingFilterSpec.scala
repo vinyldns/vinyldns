@@ -17,7 +17,7 @@
 package filters
 
 import akka.actor.ActorSystem
-import akka.stream.ActorMaterializer
+import akka.stream.{Materializer, SystemMaterializer}
 import org.junit.runner.RunWith
 import org.specs2.mutable.Specification
 import org.specs2.runner.JUnitRunner
@@ -32,7 +32,7 @@ import scala.concurrent.Future
 class AccessLoggingFilterSpec extends Specification {
 
   implicit val system: ActorSystem = ActorSystem("AccessLoggingFilterSpec")
-  implicit val mat: ActorMaterializer = ActorMaterializer()
+  implicit val mat: Materializer = SystemMaterializer(system).materializer
 
   "AccessLoggingFilter" should {
     "pass the request through and return the result for a non-asset path" in {
