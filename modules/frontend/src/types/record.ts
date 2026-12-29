@@ -100,6 +100,7 @@ export interface RecordSetListResponse {
   startFrom?: string;
   nextId?: string;
   maxItems: number;
+  totalCount?: number;
 }
 
 export interface RecordSetChange {

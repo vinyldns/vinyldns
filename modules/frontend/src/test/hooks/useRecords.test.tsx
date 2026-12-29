@@ -97,6 +97,33 @@ describe("useRecords", () => {
     });
   });
 
+  describe("totalCount", () => {
+    it("exposes totalCount and a page title from the response", async () => {
+      mockService.listRecordSetData.mockResolvedValueOnce({
+        data: { recordSets: [aRecord], nextId: "n1", totalCount: 250 },
+      });
+      const { result } = renderHook(() => useRecords(), {
+        wrapper: makeWrapper(),
+      });
+      act(() => result.current.search({ name: "ho" }));
+      await waitFor(() => expect(result.current.totalCount).toBe(250));
+      expect(result.current.getPanelTitle()).toBe("[Page 1 / 3]");
+    });
+
+    it("leaves totalCount undefined when the API omits it", async () => {
+      mockService.listRecordSetData.mockResolvedValueOnce({
+        data: { recordSets: [aRecord] },
+      });
+      const { result } = renderHook(() => useRecords(), {
+        wrapper: makeWrapper(),
+      });
+      act(() => result.current.search({ name: "ho" }));
+      await waitFor(() => expect(result.current.records).toHaveLength(1));
+      expect(result.current.totalCount).toBeUndefined();
+      expect(result.current.getPanelTitle()).toBe("");
+    });
+  });
+
   describe("search", () => {
     it("stores the new filter values", async () => {
       const { result } = renderHook(() => useRecords(), {
