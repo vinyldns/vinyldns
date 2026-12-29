@@ -68,6 +68,8 @@ function baseHook(overrides: Record<string, unknown> = {}) {
     isDeleting: false,
     resetPaging: vi.fn(),
     setRoleFilter: vi.fn(),
+    groupFieldErrors: null,
+    clearGroupFieldErrors: vi.fn(),
     ...overrides,
   };
 }

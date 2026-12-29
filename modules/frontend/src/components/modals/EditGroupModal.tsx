@@ -29,6 +29,7 @@ export interface EditGroupModalProps {
   }) => void;
   onCancel: () => void;
   isSubmitting: boolean;
+  serverErrors?: { name?: string; email?: string } | null;
 }
 
 export function EditGroupModal({
@@ -38,6 +39,7 @@ export function EditGroupModal({
   onSubmit,
   onCancel,
   isSubmitting,
+  serverErrors,
 }: EditGroupModalProps) {
   if (!isOpen) return null;
 
@@ -87,6 +89,7 @@ export function EditGroupModal({
                 onCancel={onCancel}
                 isSubmitting={isSubmitting}
                 mode="edit"
+                serverErrors={serverErrors}
               />
             </div>
           </div>

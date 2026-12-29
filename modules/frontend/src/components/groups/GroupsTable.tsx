@@ -34,9 +34,10 @@ interface GroupsTableProps {
   currentUserId?: string;
   emptyMessage?: string;
   emptySubtitle?: string;
+  cardsVisible?: boolean;
 }
 
-export function GroupsTable({ groups, onDelete, onEdit, isDeleting, isGroupAdmin, currentUserId, emptyMessage, emptySubtitle }: GroupsTableProps) {
+export function GroupsTable({ groups, onDelete, onEdit, isDeleting, isGroupAdmin, currentUserId, emptyMessage, emptySubtitle, cardsVisible = true }: GroupsTableProps) {
   const [nameSort, setNameSort] = useState<SortDir>(null);
 
   const sortedGroups = nameSort
@@ -54,7 +55,7 @@ export function GroupsTable({ groups, onDelete, onEdit, isDeleting, isGroupAdmin
   }
 
   return (
-    <div className="vds-groups-table-wrap">
+    <div className={`vds-groups-table-wrap ${cardsVisible ? 'vds-groups-table-wrap--fill' : 'vds-groups-table-wrap--fill-no-cards'}`}>
       <table className="vds-groups-table">
         <thead>
           <tr>

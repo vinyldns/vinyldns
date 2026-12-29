@@ -22,13 +22,53 @@ import { useAlerts } from "../contexts/AlertContext";
 import type { Group } from "../types/group";
 import type { PagingState } from "../types/common";
 
-function getErrorMessage(error: {
+export interface GroupFieldErrors {
+  name?: string;
+  email?: string;
+}
+
+type GroupError = {
   response?: {
     data?: string | { errors?: string[] };
     statusText?: string;
     status?: number;
   };
-}): string {
+};
+
+function getServerMessages(error: GroupError): string[] {
+  const data = error.response?.data;
+  if (
+    data &&
+    typeof data === "object" &&
+    "errors" in data &&
+    Array.isArray(data.errors)
+  ) {
+    return data.errors;
+  }
+  if (typeof data === "string") return [data.replace(/^"|"$/g, "")];
+  return [];
+}
+
+function getFieldErrors(error: GroupError): GroupFieldErrors | null {
+  const status = error.response?.status;
+  if (status !== 400 && status !== 409) return null;
+  const messages = getServerMessages(error);
+  if (messages.length === 0) return null;
+  const fieldErrors: GroupFieldErrors = {};
+  for (const message of messages) {
+    const lower = message.toLowerCase();
+    if (lower.includes("email")) {
+      fieldErrors.email ??= message;
+    } else if (lower.includes("name")) {
+      fieldErrors.name ??= message;
+    } else {
+      return null; 
+    }
+  }
+  return fieldErrors;
+}
+
+function getErrorMessage(error: GroupError): string {
   const status = error.response?.status ?? 0;
   const statusText = error.response?.statusText ?? "Unknown";
   const data = error.response?.data;
@@ -67,6 +107,12 @@ export function useGroups(
   } = usePaging(100, initialPaging);
   const { addAlert } = useAlerts();
   const queryClient = useQueryClient();
+  const [groupFieldErrors, setGroupFieldErrors] =
+    useState<GroupFieldErrors | null>(null);
+  const clearGroupFieldErrors = useCallback(
+    () => setGroupFieldErrors(null),
+    [],
+  );
 
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ["groups", ignoreAccess, query, roleFilter, paging.next],
@@ -85,32 +131,38 @@ export function useGroups(
 
   const createGroupMutation = useMutation({
     mutationFn: (group: Partial<Group>) => groupsService.createGroup(group),
+    onMutate: () => setGroupFieldErrors(null),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["groups"] });
       void queryClient.invalidateQueries({ queryKey: ["groups-count"] });
       addAlert("success", "Group created successfully");
     },
     onError: (err: unknown) => {
-      addAlert(
-        "danger",
-        getErrorMessage(err as Parameters<typeof getErrorMessage>[0]),
-      );
+      const fieldErrors = getFieldErrors(err as GroupError);
+      if (fieldErrors) {
+        setGroupFieldErrors(fieldErrors);
+        return;
+      }
+      addAlert("danger", getErrorMessage(err as GroupError));
     },
   });
 
   const updateGroupMutation = useMutation({
     mutationFn: ({ id, group }: { id: string; group: Partial<Group> }) =>
       groupsService.updateGroup(id, group),
+    onMutate: () => setGroupFieldErrors(null),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["groups"] });
       void queryClient.invalidateQueries({ queryKey: ["groups-count"] });
       addAlert("success", "Group updated successfully");
     },
     onError: (err: unknown) => {
-      addAlert(
-        "danger",
-        getErrorMessage(err as Parameters<typeof getErrorMessage>[0]),
-      );
+      const fieldErrors = getFieldErrors(err as GroupError);
+      if (fieldErrors) {
+        setGroupFieldErrors(fieldErrors);
+        return;
+      }
+      addAlert("danger", getErrorMessage(err as GroupError));
     },
   });
 
@@ -159,6 +211,8 @@ export function useGroups(
     createGroup: createGroupMutation.mutate,
     updateGroup: updateGroupMutation.mutate,
     deleteGroup: deleteGroupMutation.mutate,
+    groupFieldErrors,
+    clearGroupFieldErrors,
     isCreating: createGroupMutation.isPending,
     isUpdating: updateGroupMutation.isPending,
     isDeleting: deleteGroupMutation.isPending,
