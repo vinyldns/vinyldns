@@ -35,4 +35,16 @@ describe("<LoadingSpinner />", () => {
     const { container } = render(<LoadingSpinner message="" />);
     expect(container.querySelector(".vds-loader-msg")).not.toBeInTheDocument();
   });
+
+  it("renders the loader as an overlay when requested", () => {
+    const { container } = render(
+      <LoadingSpinner message="Preparing export..." overlay />,
+    );
+    expect(container.querySelector(".vds-loader-backdrop")).toHaveClass(
+      "vds-loader-backdrop--overlay",
+    );
+    expect(screen.getByRole("status")).toHaveAccessibleName(
+      "Preparing export...",
+    );
+  });
 });

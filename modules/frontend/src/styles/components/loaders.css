@@ -15,6 +15,19 @@
   background: transparent;
 }
 
+.vds-loader-backdrop--overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  padding: 0;
+  background: rgb(255 255 255 / 72%);
+  backdrop-filter: blur(2px);
+}
+
+[data-vds-theme="dark"] .vds-loader-backdrop--overlay {
+  background: rgb(0 0 0 / 72%);
+}
+
 /**
  * UI Component: Dual-ring spinner
  */
