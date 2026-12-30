@@ -104,6 +104,9 @@ class RecordSetService(
   val approverOwnershipTransferStatus = List(OwnershipTransferStatus.ManuallyApproved , OwnershipTransferStatus.AutoApproved, OwnershipTransferStatus.ManuallyRejected)
   val requestorOwnershipTransferStatus = List(OwnershipTransferStatus.Cancelled , OwnershipTransferStatus.Requested, OwnershipTransferStatus.PendingReview)
 
+  private def globalSearchPrincipal(auth: AuthPrincipal): Option[AuthPrincipal] =
+    if (globalRecordSetSearchAccessAllZones) None else Some(auth)
+
   def addRecordSet(recordSet: RecordSet, auth: AuthPrincipal): Result[ZoneCommandResult] =
     for {
       zone <- getZone(recordSet.zoneId)
@@ -564,7 +567,7 @@ class RecordSetService(
           recordOwnerGroupFilter,
           nameSort,
           recordTypeSort,
-          if (globalRecordSetSearchAccessAllZones) None else Some(authPrincipal)
+          globalSearchPrincipal(authPrincipal)
         )
         .toResult[ListRecordSetResults]
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -580,7 +583,8 @@ class RecordSetService(
       recordNameFilter,
       recordSetResults.recordTypeFilter,
       recordSetResults.recordOwnerGroupFilter,
-      recordSetResults.nameSort
+      recordSetResults.nameSort,
+      None
     )
 
   /**
@@ -618,7 +622,7 @@ class RecordSetService(
           recordTypeFilter,
           recordOwnerGroupFilter,
           nameSort,
-          if (globalRecordSetSearchAccessAllZones) None else Some(authPrincipal)
+          globalSearchPrincipal(authPrincipal)
         ).toResult[ListRecordSetResults]
       } else {
         // Search the record table directly
@@ -631,7 +635,7 @@ class RecordSetService(
           recordOwnerGroupFilter,
           nameSort,
           recordTypeSort,
-          if (globalRecordSetSearchAccessAllZones) None else Some(authPrincipal)
+          globalSearchPrincipal(authPrincipal)
         ).toResult[ListRecordSetResults]
       }
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -647,7 +651,8 @@ class RecordSetService(
       recordNameFilter,
       recordSetResults.recordTypeFilter,
       recordSetResults.recordOwnerGroupFilter,
-      recordSetResults.nameSort
+      recordSetResults.nameSort,
+      recordSetResults.totalCount
     )
   }
 
@@ -696,6 +701,7 @@ class RecordSetService(
 
   def getRecordSetChange(
                           zoneId: String,
+                          rsId: String,
                           changeId: String,
                           authPrincipal: AuthPrincipal
                         ): Result[RecordSetChange] =
@@ -707,8 +713,14 @@ class RecordSetService(
           RecordSetChangeNotFoundError(
             s"Unable to find record set change with id $changeId in zone ${zone.name}"
           )
-        )
-        .toResult[RecordSetChange]
+        ).toResult[RecordSetChange]
+      _ <- if (change.recordSet.id == rsId) {
+        ().toResult
+      } else {
+        Left(RecordSetNotFoundError(
+          s"RecordSet with id $rsId does not exist."
+        )).toResult
+      }
       _ <- canViewRecordSet(
         authPrincipal,
         change.recordSet.name,
@@ -724,14 +736,14 @@ class RecordSetService(
                             maxItems: Int = 100,
                             authPrincipal: AuthPrincipal
                           ): Result[ListRecordSetChangesResponse] =
-      for {
-        zone <- getZone(zoneId)
-        _ <- canSeeZone(authPrincipal, zone).toResult
-        recordSetChangesResults <- recordChangeRepository
-          .listRecordSetChanges(Some(zone.id), startFrom, maxItems, None, None)
-          .toResult[ListRecordSetChangesResults]
-        recordSetChangesInfo <- buildRecordSetChangeInfo(recordSetChangesResults.items)
-      } yield ListRecordSetChangesResponse(zoneId, recordSetChangesResults, recordSetChangesInfo)
+    for {
+      zone <- getZone(zoneId)
+      _ <- canSeeZone(authPrincipal, zone).toResult
+      recordSetChangesResults <- recordChangeRepository
+        .listRecordSetChanges(Some(zone.id), startFrom, maxItems, None, None)
+        .toResult[ListRecordSetChangesResults]
+      recordSetChangesInfo <- buildRecordSetChangeInfo(recordSetChangesResults.items)
+    } yield ListRecordSetChangesResponse(zoneId, recordSetChangesResults, recordSetChangesInfo)
 
   def listRecordSetChangeHistory(
                             zoneId: Option[String] = None,

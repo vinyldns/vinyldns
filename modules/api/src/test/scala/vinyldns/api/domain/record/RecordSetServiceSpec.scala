@@ -18,8 +18,8 @@ package vinyldns.api.domain.record
 
 import cats.effect._
 import cats.scalatest.EitherMatchers
-import org.mockito.Matchers.{any, eq => mockitoEq}
-import org.mockito.Mockito.{doReturn, verify}
+import org.mockito.Matchers.{any, eq => mockEq}
+import org.mockito.Mockito.doReturn
 import org.scalatestplus.mockito.MockitoSugar
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -75,7 +75,9 @@ class RecordSetServiceSpec
     .getRecordSet(sharedZoneRecord.id)
   doReturn(mockBackend).when(mockBackendResolver).resolve(any[Zone])
 
-  val underTest = new RecordSetService(
+  val underTest = searchService(useCache = true, allowAllZones = true)
+
+  private def searchService(useCache: Boolean, allowAllZones: Boolean) = new RecordSetService(
     mockZoneRepo,
     mockGroupRepo,
     mockRecordRepo,
@@ -91,8 +93,8 @@ class RecordSetServiceSpec
     VinylDNSTestHelpers.highValueDomainConfig,
     VinylDNSTestHelpers.dottedHostsConfig,
     VinylDNSTestHelpers.approvedNameServers,
-    true,
-    true,
+    useCache,
+    allowAllZones,
     mockNotifiers
   )
 
@@ -115,13 +117,6 @@ class RecordSetServiceSpec
     true,
     true,
     mockNotifiers
-  )
-
-  val underTestWithRestrictedGlobalSearch = new RecordSetService(
-    mockZoneRepo, mockGroupRepo, mockRecordRepo, mockRecordDataRepo, mockRecordChangeRepo,
-    mockUserRepo, mockMessageQueue, new AccessValidations(sharedApprovedTypes = VinylDNSTestHelpers.sharedApprovedTypes),
-    mockBackendResolver, false, VinylDNSTestHelpers.highValueDomainConfig,
-    VinylDNSTestHelpers.dottedHostsConfig, VinylDNSTestHelpers.approvedNameServers, true, false, mockNotifiers
   )
 
   val underTestWithEmptyDottedHostsConfig = new RecordSetService(
@@ -1819,7 +1814,7 @@ class RecordSetServiceSpec
           recordOwnerGroupFilter = any[Option[String]],
           nameSort = any[NameSort.NameSort],
           recordTypeSort = any[RecordTypeSort.RecordTypeSort],
-          authPrincipal = any[Option[AuthPrincipal]]
+          authPrincipal = mockEq(None: Option[AuthPrincipal])
         )
 
       val result: ListGlobalRecordSetsResponse =
@@ -1845,32 +1840,19 @@ class RecordSetServiceSpec
             Some(okGroup.name)
           )
         )
-      verify(mockRecordRepo).listRecordSets(
-        any[Option[String]], any[Option[String]], any[Option[Int]], any[Option[String]],
-        any[Option[Set[RecordType.RecordType]]], any[Option[String]], any[NameSort.NameSort],
-        any[RecordTypeSort.RecordTypeSort], mockitoEq(None)
-      )
     }
 
     "apply authorization filtering when all-zone visibility is disabled" in {
-      doReturn(IO.pure(ListRecordSetResults(List.empty, nameSort = NameSort.ASC, recordTypeSort = RecordTypeSort.ASC)))
-        .when(mockRecordRepo).listRecordSets(
-          any[Option[String]], any[Option[String]], any[Option[Int]], any[Option[String]],
-          any[Option[Set[RecordType.RecordType]]], any[Option[String]], any[NameSort.NameSort],
-          any[RecordTypeSort.RecordTypeSort], any[Option[AuthPrincipal]]
-        )
+      val records = ListRecordSetResults(nameSort = NameSort.ASC, recordTypeSort = RecordTypeSort.ASC)
+      doReturn(IO.pure(records)).when(mockRecordRepo).listRecordSets(
+        None, None, None, Some("aa*."), None, None, NameSort.ASC, RecordTypeSort.ASC, Some(okAuth)
+      )
       doReturn(IO.pure(Set.empty[Group])).when(mockGroupRepo).getGroups(Set.empty[String])
       doReturn(IO.pure(Set.empty[Zone])).when(mockZoneRepo).getZones(Set.empty[String])
 
-      underTestWithRestrictedGlobalSearch.listRecordSets(
+      searchService(useCache = false, allowAllZones = false).listRecordSets(
         None, None, "aa*", None, None, NameSort.ASC, okAuth, RecordTypeSort.ASC
-      ).value.unsafeRunSync() shouldBe a[Right[_, _]]
-
-      verify(mockRecordRepo).listRecordSets(
-        any[Option[String]], any[Option[String]], any[Option[Int]], any[Option[String]],
-        any[Option[Set[RecordType.RecordType]]], any[Option[String]], any[NameSort.NameSort],
-        any[RecordTypeSort.RecordTypeSort], mockitoEq(Some(okAuth))
-      )
+      ).value.unsafeRunSync().toOption.get.recordSets shouldBe empty
     }
 
     "fail if recordNameFilter is fewer than two characters" in {
@@ -1893,6 +1875,34 @@ class RecordSetServiceSpec
   }
 
   "listRecordSetData" should {
+    for {
+      useCache <- List(true, false)
+      allowAll <- List(true, false)
+    } {
+      s"apply the configured zone visibility with cache=$useCache and all zones=$allowAll" in {
+        val auth = if (allowAll) None else Some(okAuth)
+        val records = ListRecordSetResults(
+          nameSort = NameSort.ASC, recordTypeSort = RecordTypeSort.ASC, totalCount = Some(42)
+        )
+        if (useCache) {
+          doReturn(IO.pure(records)).when(mockRecordDataRepo).listRecordSetData(
+            None, None, None, Some("test*."), None, None, NameSort.ASC, auth
+          )
+        } else {
+          doReturn(IO.pure(records)).when(mockRecordRepo).listRecordSets(
+            None, None, None, Some("test*."), None, None, NameSort.ASC, RecordTypeSort.ASC, auth
+          )
+        }
+        doReturn(IO.pure(Set.empty[Group])).when(mockGroupRepo).getGroups(Set.empty[String])
+        doReturn(IO.pure(Set.empty[Zone])).when(mockZoneRepo).getZones(Set.empty[String])
+
+        val result = searchService(useCache, allowAll).searchRecordSets(
+          None, None, "test*", None, None, NameSort.ASC, okAuth, RecordTypeSort.ASC
+        ).value.unsafeRunSync().toOption.get
+        result.totalCount shouldBe Some(42)
+      }
+    }
+
     "return the recordSetData" in {
       doReturn(IO.pure(Set(okGroup)))
         .when(mockGroupRepo)
@@ -1914,14 +1924,14 @@ class RecordSetServiceSpec
         )
       ).when(mockRecordDataRepo)
         .listRecordSetData(
-          zoneId = any[Option[String]],
-          startFrom = any[Option[String]],
-          maxItems = any[Option[Int]],
-          recordNameFilter = any[Option[String]],
-          recordTypeFilter = any[Option[Set[RecordType.RecordType]]],
-          recordOwnerGroupFilter = any[Option[String]],
-          nameSort = any[NameSort.NameSort],
-          authPrincipal = any[Option[AuthPrincipal]]
+          None,
+          None,
+          None,
+          Some("aaaa*."),
+          None,
+          Some("owner group id"),
+          NameSort.ASC,
+          None
         )
 
       val result =
@@ -1949,6 +1959,155 @@ class RecordSetServiceSpec
         )
     }
 
+    "return totalCount when records exist" in {
+      doReturn(IO.pure(Set(okGroup)))
+        .when(mockGroupRepo)
+        .getGroups(any[Set[String]])
+
+      doReturn(IO.pure(Set(sharedZone)))
+        .when(mockZoneRepo)
+        .getZones(Set(sharedZone.id))
+
+      doReturn(
+        IO.pure(
+          ListRecordSetResults(
+            List(sharedZoneRecord),
+            recordNameFilter = Some("aaaa*"),
+            nameSort = NameSort.ASC,
+            recordOwnerGroupFilter = Some("owner group id"),
+            recordTypeSort = RecordTypeSort.NONE,
+            totalCount = Some(5)
+          )
+        )
+      ).when(mockRecordDataRepo)
+        .listRecordSetData(
+          None,
+          None,
+          None,
+          Some("aaaa*."),
+          None,
+          Some("owner group id"),
+          NameSort.ASC,
+          None
+        )
+
+      val result =
+        underTest
+          .searchRecordSets(
+            None,
+            None,
+            "aaaa*",
+            None,
+            Some("owner group id"),
+            NameSort.ASC,
+            sharedAuth,
+            RecordTypeSort.ASC
+          )
+          .value.unsafeRunSync().toOption.get
+
+      result.totalCount shouldBe Some(5)
+    }
+
+  "return totalCount as 0 when no records found" in {
+      doReturn(IO.pure(Set.empty))
+        .when(mockGroupRepo)
+        .getGroups(any[Set[String]])
+
+      doReturn(IO.pure(Set.empty))
+        .when(mockZoneRepo)
+        .getZones(any[Set[String]])
+
+      doReturn(
+        IO.pure(
+          ListRecordSetResults(
+            List.empty,
+            recordNameFilter = Some("aaaa*"),
+            nameSort = NameSort.ASC,
+            recordOwnerGroupFilter = None,
+            recordTypeSort = RecordTypeSort.NONE,
+            totalCount = Some(0)
+          )
+        )
+      ).when(mockRecordDataRepo)
+        .listRecordSetData(
+          None,
+          None,
+          None,
+          Some("aaaa*."),
+          None,
+          None,
+          NameSort.ASC,
+          None
+        )
+
+      val result =
+        underTest
+          .searchRecordSets(
+            None,
+            None,
+            "aaaa*",
+            None,
+            None,
+            NameSort.ASC,
+            sharedAuth,
+            RecordTypeSort.ASC
+          )
+          .value.unsafeRunSync().toOption.get
+
+      result.totalCount shouldBe Some(0)
+      result.recordSets shouldBe empty
+    }
+
+    "return correct totalCount when maxItems is applied" in {
+      doReturn(IO.pure(Set(okGroup)))
+        .when(mockGroupRepo)
+        .getGroups(any[Set[String]])
+
+      doReturn(IO.pure(Set(sharedZone)))
+        .when(mockZoneRepo)
+        .getZones(any[Set[String]])
+
+      doReturn(
+        IO.pure(
+          ListRecordSetResults(
+            List(sharedZoneRecord), 
+            recordNameFilter = Some("aaaa*"),
+            nameSort = NameSort.ASC,
+            recordOwnerGroupFilter = None,  
+            recordTypeSort = RecordTypeSort.NONE,
+            totalCount = Some(10)
+          )
+        )
+      ).when(mockRecordDataRepo)
+        .listRecordSetData(
+          None,
+          None,
+          Some(1),
+          Some("aaaa*."),
+          None,
+          None,
+          NameSort.ASC,
+          None
+        )
+
+      val result =
+        underTest
+          .searchRecordSets(
+            None,
+            Some(1),
+            "aaaa*",
+            None,
+            None,
+            NameSort.ASC,
+            sharedAuth,
+            RecordTypeSort.ASC
+          )
+          .value.unsafeRunSync().toOption.get
+
+      result.totalCount shouldBe Some(10)
+      result.recordSets.size shouldBe 1
+    }
+
     "fail recordSetData if recordNameFilter is fewer than two characters" in {
       val result =
         underTest
@@ -1967,7 +2126,7 @@ class RecordSetServiceSpec
       result shouldBe an[InvalidRequest]
     }
 
-    "exclude recordsets in zones the caller cannot access" in {
+    "include recordsets in zones the caller cannot access" in {
       doReturn(IO.pure(Set(okGroup)))
         .when(mockGroupRepo)
         .getGroups(any[Set[String]])
@@ -1994,7 +2153,7 @@ class RecordSetServiceSpec
           recordTypeFilter = any[Option[Set[RecordType.RecordType]]],
           recordOwnerGroupFilter = any[Option[String]],
           nameSort = any[NameSort.NameSort],
-          authPrincipal = any[Option[AuthPrincipal]]
+          authPrincipal = mockEq(None: Option[AuthPrincipal])
         )
 
       val result =
@@ -2336,12 +2495,13 @@ class RecordSetServiceSpec
 
   "getRecordSetChange" should {
     "return the record set change if it is found" in {
+      doReturn(IO.pure(Some(zoneActive))).when(mockZoneRepo).getZone(zoneActive.id)
       doReturn(IO.pure(Some(pendingCreateAAAA)))
         .when(mockRecordChangeRepo)
-        .getRecordSetChange(okZone.id, pendingCreateAAAA.id)
+        .getRecordSetChange(zoneActive.id, pendingCreateAAAA.id)
 
       val actual: RecordSetChange =
-        underTest.getRecordSetChange(okZone.id, pendingCreateAAAA.id, okAuth).value.unsafeRunSync().toOption.get
+        underTest.getRecordSetChange(zoneActive.id, pendingCreateAAAA.recordSet.id, pendingCreateAAAA.id, okAuth).value.unsafeRunSync().toOption.get
       actual shouldBe pendingCreateAAAA
     }
 
@@ -2351,7 +2511,7 @@ class RecordSetServiceSpec
         .getRecordSetChange(sharedZone.id, pendingCreateSharedRecord.id)
 
       val actual: RecordSetChange =
-          underTest.getRecordSetChange(sharedZone.id, pendingCreateSharedRecord.id, okAuth).value.unsafeRunSync().toOption.get
+          underTest.getRecordSetChange(sharedZone.id, pendingCreateSharedRecord.recordSet.id, pendingCreateSharedRecord.id, okAuth).value.unsafeRunSync().toOption.get
 
       actual shouldBe pendingCreateSharedRecord
     }
@@ -2361,8 +2521,24 @@ class RecordSetServiceSpec
         .when(mockRecordChangeRepo)
         .getRecordSetChange(okZone.id, pendingCreateAAAA.id)
       val error =
-        underTest.getRecordSetChange(okZone.id, pendingCreateAAAA.id, okAuth).value.unsafeRunSync().swap.toOption.get
+        underTest.getRecordSetChange(okZone.id, aaaa.id, pendingCreateAAAA.id, okAuth).value.unsafeRunSync().swap.toOption.get
       error shouldBe a[RecordSetChangeNotFoundError]
+    }
+
+    "return a RecordSetNotFoundError if the change belongs to a different record set" in {
+      val differentRsId = "different-rs-id"
+      doReturn(IO.pure(Some(pendingCreateAAAA)))
+        .when(mockRecordChangeRepo)
+        .getRecordSetChange(okZone.id, pendingCreateAAAA.id)
+      
+      val error = underTest
+        .getRecordSetChange(okZone.id, differentRsId, pendingCreateAAAA.id, okAuth)
+        .value
+        .unsafeRunSync()
+        .swap
+        .toOption
+        .get
+      error shouldBe a[RecordSetNotFoundError]
     }
 
     "return a RecordSets Count" in {
@@ -2377,7 +2553,6 @@ class RecordSetServiceSpec
 
       val result = underTest.getRecordSetCount(okZone.id,authPrincipal = okAuth).value.unsafeRunSync().toOption.get
       result shouldBe RecordSetCount(10)
-
     }
 
     "return a NotAuthorizedError for getRecordSetCount if the user is not authorized to access the zone" in {
@@ -2398,7 +2573,7 @@ class RecordSetServiceSpec
         .getRecordSetChange(zoneActive.id, pendingCreateAAAA.id)
 
       val error =
-        underTest.getRecordSetChange(zoneActive.id, pendingCreateAAAA.id, dummyAuth).value.unsafeRunSync().swap.toOption.get
+        underTest.getRecordSetChange(zoneActive.id, pendingCreateAAAA.recordSet.id, pendingCreateAAAA.id, dummyAuth).value.unsafeRunSync().swap.toOption.get
 
       error shouldBe a[NotAuthorizedError]
     }
@@ -2413,6 +2588,7 @@ class RecordSetServiceSpec
         underTest
           .getRecordSetChange(
             zoneNotAuthorized.id,
+            pendingCreateSharedRecordNotSharedZone.recordSet.id,
             pendingCreateSharedRecordNotSharedZone.id,
             okAuth
           )
