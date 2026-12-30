@@ -36,7 +36,7 @@ import vinyldns.core.TestZoneData._
 import vinyldns.core.domain.HighValueDomainError
 import vinyldns.core.domain.auth.AuthPrincipal
 import vinyldns.core.domain.backend.{Backend, BackendResolver}
-import vinyldns.core.domain.membership.{GroupRepository, ListUsersResults, UserRepository}
+import vinyldns.core.domain.membership.{Group, GroupRepository, ListUsersResults, UserRepository}
 import vinyldns.core.domain.record._
 import vinyldns.core.domain.zone._
 import vinyldns.core.queue.MessageQueue
@@ -75,7 +75,9 @@ class RecordSetServiceSpec
     .getRecordSet(sharedZoneRecord.id)
   doReturn(mockBackend).when(mockBackendResolver).resolve(any[Zone])
 
-  val underTest = new RecordSetService(
+  val underTest = searchService(useCache = true, allowAllZones = true)
+
+  private def searchService(useCache: Boolean, allowAllZones: Boolean) = new RecordSetService(
     mockZoneRepo,
     mockGroupRepo,
     mockRecordRepo,
@@ -91,7 +93,8 @@ class RecordSetServiceSpec
     VinylDNSTestHelpers.highValueDomainConfig,
     VinylDNSTestHelpers.dottedHostsConfig,
     VinylDNSTestHelpers.approvedNameServers,
-    true,
+    useCache,
+    allowAllZones,
     mockNotifiers
   )
 
@@ -112,6 +115,7 @@ class RecordSetServiceSpec
     VinylDNSTestHelpers.dottedHostsConfig,
     VinylDNSTestHelpers.approvedNameServers,
     true,
+    true,
     mockNotifiers
   )
 
@@ -131,6 +135,7 @@ class RecordSetServiceSpec
     VinylDNSTestHelpers.highValueDomainConfig,
     VinylDNSTestHelpers.emptyDottedHostsConfig,
     VinylDNSTestHelpers.approvedNameServers,
+    true,
     true,
     mockNotifiers
   )
@@ -1837,6 +1842,19 @@ class RecordSetServiceSpec
         )
     }
 
+    "apply authorization filtering when all-zone visibility is disabled" in {
+      val records = ListRecordSetResults(nameSort = NameSort.ASC, recordTypeSort = RecordTypeSort.ASC)
+      doReturn(IO.pure(records)).when(mockRecordRepo).listRecordSets(
+        None, None, None, Some("aa*."), None, None, NameSort.ASC, RecordTypeSort.ASC, Some(okAuth)
+      )
+      doReturn(IO.pure(Set.empty[Group])).when(mockGroupRepo).getGroups(Set.empty[String])
+      doReturn(IO.pure(Set.empty[Zone])).when(mockZoneRepo).getZones(Set.empty[String])
+
+      searchService(useCache = false, allowAllZones = false).listRecordSets(
+        None, None, "aa*", None, None, NameSort.ASC, okAuth, RecordTypeSort.ASC
+      ).value.unsafeRunSync().toOption.get.recordSets shouldBe empty
+    }
+
     "fail if recordNameFilter is fewer than two characters" in {
       val result =
         underTest
@@ -1857,6 +1875,34 @@ class RecordSetServiceSpec
   }
 
   "listRecordSetData" should {
+    for {
+      useCache <- List(true, false)
+      allowAll <- List(true, false)
+    } {
+      s"apply the configured zone visibility with cache=$useCache and all zones=$allowAll" in {
+        val auth = if (allowAll) None else Some(okAuth)
+        val records = ListRecordSetResults(
+          nameSort = NameSort.ASC, recordTypeSort = RecordTypeSort.ASC, totalCount = Some(42)
+        )
+        if (useCache) {
+          doReturn(IO.pure(records)).when(mockRecordDataRepo).listRecordSetData(
+            None, None, None, Some("test*."), None, None, NameSort.ASC, auth
+          )
+        } else {
+          doReturn(IO.pure(records)).when(mockRecordRepo).listRecordSets(
+            None, None, None, Some("test*."), None, None, NameSort.ASC, RecordTypeSort.ASC, auth
+          )
+        }
+        doReturn(IO.pure(Set.empty[Group])).when(mockGroupRepo).getGroups(Set.empty[String])
+        doReturn(IO.pure(Set.empty[Zone])).when(mockZoneRepo).getZones(Set.empty[String])
+
+        val result = searchService(useCache, allowAll).searchRecordSets(
+          None, None, "test*", None, None, NameSort.ASC, okAuth, RecordTypeSort.ASC
+        ).value.unsafeRunSync().toOption.get
+        result.totalCount shouldBe Some(42)
+      }
+    }
+
     "return the recordSetData" in {
       doReturn(IO.pure(Set(okGroup)))
         .when(mockGroupRepo)

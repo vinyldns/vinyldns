@@ -53,6 +53,7 @@ object RecordSetService {
              dottedHostsConfig: DottedHostsConfig,
              approvedNameServers: List[Regex],
              useRecordSetCache: Boolean,
+             globalRecordSetSearchAccessAllZones: Boolean,
              notifiers: AllNotifiers
            ): RecordSetService =
     new RecordSetService(
@@ -70,6 +71,7 @@ object RecordSetService {
       dottedHostsConfig,
       approvedNameServers,
       useRecordSetCache,
+      globalRecordSetSearchAccessAllZones,
       notifiers
 
     )
@@ -90,6 +92,7 @@ class RecordSetService(
                         dottedHostsConfig: DottedHostsConfig,
                         approvedNameServers: List[Regex],
                         useRecordSetCache: Boolean,
+                        globalRecordSetSearchAccessAllZones: Boolean,
                         notifiers: AllNotifiers
                       ) extends RecordSetServiceAlgebra {
 
@@ -100,6 +103,9 @@ class RecordSetService(
 
   val approverOwnershipTransferStatus = List(OwnershipTransferStatus.ManuallyApproved , OwnershipTransferStatus.AutoApproved, OwnershipTransferStatus.ManuallyRejected)
   val requestorOwnershipTransferStatus = List(OwnershipTransferStatus.Cancelled , OwnershipTransferStatus.Requested, OwnershipTransferStatus.PendingReview)
+
+  private def globalSearchPrincipal(auth: AuthPrincipal): Option[AuthPrincipal] =
+    if (globalRecordSetSearchAccessAllZones) None else Some(auth)
 
   def addRecordSet(recordSet: RecordSet, auth: AuthPrincipal): Result[ZoneCommandResult] =
     for {
@@ -561,7 +567,7 @@ class RecordSetService(
           recordOwnerGroupFilter,
           nameSort,
           recordTypeSort,
-          None
+          globalSearchPrincipal(authPrincipal)
         )
         .toResult[ListRecordSetResults]
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet
@@ -616,7 +622,7 @@ class RecordSetService(
           recordTypeFilter,
           recordOwnerGroupFilter,
           nameSort,
-          None
+          globalSearchPrincipal(authPrincipal)
         ).toResult[ListRecordSetResults]
       } else {
         // Search the record table directly
@@ -629,7 +635,7 @@ class RecordSetService(
           recordOwnerGroupFilter,
           nameSort,
           recordTypeSort,
-          None
+          globalSearchPrincipal(authPrincipal)
         ).toResult[ListRecordSetResults]
       }
       rsOwnerGroupIds = recordSetResults.recordSets.flatMap(_.ownerGroupId).toSet

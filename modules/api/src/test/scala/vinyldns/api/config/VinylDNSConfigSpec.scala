@@ -17,9 +17,11 @@
 package vinyldns.api.config
 
 import cats.effect.{ContextShift, IO}
+import com.typesafe.config.ConfigFactory
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
+import pureconfig.ConfigSource
 import vinyldns.api.backend.dns.DnsBackendProviderConfig
 import vinyldns.core.domain.Encrypted
 import vinyldns.core.domain.zone.ZoneConnection
@@ -33,6 +35,14 @@ class VinylDNSConfigSpec extends AnyWordSpec with Matchers with BeforeAndAfterAl
   "VinylDNSConfig" should {
     "load the rest config" in {
       underTest.httpConfig.port shouldBe 9000
+    }
+
+    "allow operators to restrict global recordset search" in {
+      underTest.serverConfig.globalRecordSetSearchAccessAllZones shouldBe true
+      val restricted = ConfigFactory.parseString("vinyldns.global-recordset-search-access-all-zones = false")
+        .withFallback(ConfigFactory.load())
+      ConfigSource.fromConfig(restricted).at("vinyldns").loadOrThrow[ServerConfig]
+        .globalRecordSetSearchAccessAllZones shouldBe false
     }
 
     "properly load the datastore configs" in {
